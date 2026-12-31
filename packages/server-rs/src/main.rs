@@ -21,6 +21,8 @@ mod store;
 mod team;
 mod terminal;
 mod tools;
+#[cfg(windows)]
+mod update;
 mod workers;
 
 use anyhow::{Context, Result, bail, ensure};
@@ -213,6 +215,16 @@ async fn route(
         eprintln!("{method} {p}")
     }
     let q = query(&uri);
+    if q.contains_key("update")
+        && ((method == Method::GET && p == "/api/info")
+            || (method == Method::POST && p == "/api/dispose"))
+        && (!a.jobs.lock().unwrap().is_empty() || a.shells.busy() || a.terminals.busy())
+    {
+        return error(
+            StatusCode::CONFLICT,
+            "Finish active jobs and close terminals first",
+        );
+    }
     if method == Method::GET {
         match p {
             "/api/info" => return Json(a.info.clone()).into_response(),
@@ -366,9 +378,27 @@ async fn route(
     }
 }
 
+fn profile_root() -> Result<PathBuf> {
+    let root = env::var_os("BLOODCODE_PROFILE")
+        .or_else(|| env::var_os("OPENCODE_NATIVE_PROFILE"))
+        .map(PathBuf::from)
+        .or_else(|| env::var_os("LOCALAPPDATA").map(|p| PathBuf::from(p).join("BloodCode")))
+        .context("No native profile")?;
+    ensure!(root.is_absolute(), "Expected absolute profile path");
+    Ok(root)
+}
+
 #[tokio::main(worker_threads = 4)]
 async fn main() -> Result<()> {
     let args = env::args().skip(1).collect::<Vec<_>>();
+    #[cfg(windows)]
+    if args.first().is_some_and(|arg| arg == "--bloodcode-update") {
+        let result = tokio::task::spawn_blocking(move || update::run(&args[1..])).await?;
+        if let Err(e) = &result {
+            println!("error {}", e.to_string().replace(['\n', '\r'], " "));
+        }
+        return result;
+    }
     if let [flag, kind] = args.as_slice()
         && flag == "--worker"
     {
@@ -378,12 +408,7 @@ async fn main() -> Result<()> {
         println!("{VERSION}");
         return Ok(());
     }
-    let root = env::var_os("BLOODCODE_PROFILE")
-        .or_else(|| env::var_os("OPENCODE_NATIVE_PROFILE"))
-        .map(PathBuf::from)
-        .or_else(|| env::var_os("LOCALAPPDATA").map(|p| PathBuf::from(p).join("BloodCode")))
-        .context("No native profile")?;
-    ensure!(root.is_absolute(), "Expected absolute profile path");
+    let root = profile_root()?;
     let state = root.join("state/opencode");
     let reg = state.join("service.json");
     if args.first().is_none_or(|x| x != "serve") {

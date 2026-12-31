@@ -4,7 +4,8 @@ $root=if ($TeamProfile) { Join-Path $env:LOCALAPPDATA 'BloodCode-Team-Qwen' }els
 $reg=Join-Path $root 'state\opencode\service.json'
 if(-not (Test-Path -LiteralPath $reg)){return}
 $service=Get-Content -LiteralPath $reg -Raw | ConvertFrom-Json
-if ($service.url -notmatch '^http://127\.0\.0\.1:\d+$' -or $service.version -ne '0.2.0-native'){throw 'Unexpected service'}
+$version = (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'bloodcode-server.version') -Raw).Trim()
+if ($service.url -notmatch '^http://127\.0\.0\.1:\d+$' -or $service.version -ne $version){throw 'Unexpected service'}
 $process=Get-Process -Id $service.pid -ErrorAction SilentlyContinue
 if (-not $process){return}
 if ($process.Path -ne (Join-Path $PSScriptRoot 'bloodcode-server.exe')){throw 'Server belongs to another folder'}

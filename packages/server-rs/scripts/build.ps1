@@ -9,7 +9,9 @@ try {
     cargo build --locked --release --target-dir $serverTarget
     if ($LASTEXITCODE -ne 0) { throw 'Native server compilation failed' }
     Copy-Item -LiteralPath "$serverTarget\release\bloodcode-server.exe" -Destination "$dest\bloodcode-server.exe"
-    Set-Content -LiteralPath "$dest\bloodcode-server.version" -Value '0.2.0-native' -Encoding ascii
+    $version = (& "$dest\bloodcode-server.exe" --version).Trim()
+    if ($version -notmatch '^\d+\.\d+\.\d+-native$') { throw 'Invalid BloodCode version' }
+    Set-Content -LiteralPath "$dest\bloodcode-server.version" -Value $version -Encoding ascii
     Copy-Item -LiteralPath '..\..\LICENSE' -Destination $dest
     Copy-Item -LiteralPath 'scripts\Stop-BloodCode.ps1','scripts\Start-Agents.cmd','scripts\bloodcode.example.json','scripts\Start-Qwen.cmd','scripts\Start-Team-Qwen.cmd','scripts\qwen.example.json' -Destination $dest
     Copy-Item -LiteralPath 'README.md' -Destination "$dest\DEVELOPMENT.md"
@@ -26,6 +28,7 @@ try {
         $env:OPENCODE_RUNE_BUNDLE_ID='dev.bloodcode.desktop'
         $env:OPENCODE_RUNE_URL_SCHEME='bloodcode'
         $env:OPENCODE_RUNE_BUILD_CHANNEL='local'
+        $env:OPENCODE_RUNE_VERSION=$version -replace '-native$',''
         $env:OPENCODE_RUNE_EMBED_PLUGINS='1'
         $env:OPENCODE_RUNE_EMBED_I18N='1'
         $env:OPENCODE_RUNE_TRACK_GIT_HEAD='1'

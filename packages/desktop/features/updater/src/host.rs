@@ -168,7 +168,7 @@ pub fn installs_on_quit() -> bool {
 }
 
 pub fn supports_install_on_quit(s: &dyn UpdaterHost) -> bool {
-    cfg!(any(target_os = "macos", windows))
+    crate::NATIVE_QUIT_INSTALL
         || s.updater()
             .service_ref()
             .is_some_and(|svc| svc.borrow().supports_install_on_quit())
@@ -229,9 +229,15 @@ pub fn start_decision() -> Decision {
 }
 
 fn decide_now(rooted: bool, harness_writes: bool) -> Decision {
+    // The portable client sets RUNE_DIRS_ROOT for ordinary launches too.
+    // Keep headless, fixture, trace and harness sessions isolated.
+    let portable = crate::PORTABLE && !harness_writes && {
+        let mut args = std::env::args_os().skip(1);
+        args.len() == 0 || (args.len() == 1 && args.next().is_some_and(|a| a == "--live"))
+    };
     policy::decide(StartInputs {
         headless: rune::is_headless(),
-        rooted,
+        rooted: rooted && !portable,
         harness_writes,
         opt_in: config::harness_opt_in(),
     })
@@ -321,13 +327,13 @@ pub fn diagnostic_snapshot(s: &dyn UpdaterHost) -> DiagnosticSnapshot {
         suppressed,
         auto_check: crate::auto_check_enabled(),
         install_on_quit: crate::install_on_quit_enabled(),
-        supports_install_on_quit: cfg!(any(target_os = "macos", windows)),
+        supports_install_on_quit: crate::NATIVE_QUIT_INSTALL,
         custom_feed_configured: config::debug_feed().is_some(),
     };
     if let Some(service) = s.updater().service_ref() {
         let service = service.borrow();
         snap.supports_install_on_quit =
-            cfg!(any(target_os = "macos", windows)) || service.supports_install_on_quit();
+            crate::NATIVE_QUIT_INSTALL || service.supports_install_on_quit();
         let raw = service.snapshot();
         if !matches!(raw.state, View::Starting) {
             let view = view_state(&raw.state, raw, snap.supports_install_on_quit);

@@ -10,6 +10,15 @@ struct Command {
 }
 #[derive(Default)]
 pub struct Registry(Mutex<HashMap<String, Command>>);
+impl Registry {
+    pub fn busy(&self) -> bool {
+        self.0
+            .lock()
+            .unwrap()
+            .values()
+            .any(|c| c.info["status"] == "running")
+    }
+}
 fn output(info: &V, q: &Query) -> Result<V> {
     let mut file = fs::File::open(info["file"].as_str().context("Missing log")?)?;
     let size = file.metadata()?.len();

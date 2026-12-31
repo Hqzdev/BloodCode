@@ -17,6 +17,15 @@ pub struct Registry {
     terms: Mutex<HashMap<String, Arc<Terminal>>>,
     tickets: Mutex<HashMap<String, (String, Instant)>>,
 }
+impl Registry {
+    pub fn busy(&self) -> bool {
+        self.terms
+            .lock()
+            .unwrap()
+            .values()
+            .any(|t| t.info.lock().unwrap()["status"] == "running")
+    }
+}
 fn start(a: &Shared, d: &str, v: &V) -> Result<Arc<Terminal>> {
     let cwd = v["cwd"].as_str().unwrap_or(d);
     ensure!(

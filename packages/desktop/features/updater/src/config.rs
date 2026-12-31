@@ -255,6 +255,18 @@ fn bundle_id_for_os() -> String {
 
 /// Builds OpenCode's `rune_update::config::UpdaterConfig`.
 pub(crate) fn build_updater_config() -> RuneUpdaterConfig {
+    if crate::PORTABLE {
+        // The local server helper verifies the pinned BloodCode key before staging.
+        let mut cfg = RuneUpdaterConfig::new("BloodCode", crate::build_version())
+            .with_channels(BuildChannel::parse("stable"), "stable");
+        cfg.app_slug = "bloodcode".into();
+        cfg.auto_check = crate::auto_check_enabled();
+        cfg.auto_install_on_ready = false;
+        cfg.install_on_quit = false;
+        cfg.initial_delay = Duration::from_secs(8);
+        cfg.check_interval = Duration::from_secs(15 * 60);
+        return cfg;
+    }
     let service = active_service_url();
     let build_ch = BuildChannel::parse(crate::build_channel());
     let feed_ch = feed_channel_for(&service, effective_build_channel());

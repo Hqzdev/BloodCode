@@ -32,7 +32,7 @@ for(let i=-1;i<Number(n);i++){
     assert.equal(meta.url,'http://127.0.0.1:'+ctx.p)
     assert.equal(meta.version,version)
     const headers={authorization:'Basic '+Buffer.from('opencode:'+meta.password).toString('base64')}
-    assert.equal(version,'0.2.0-native')
+    assert.match(version,/^\d+\.\d+\.\d+-native$/)
     const info=await (await fetch(meta.url+'/api/info',{headers,redirect:'error',signal:AbortSignal.timeout(3000)})).json()
     assert.equal(info.pid,meta.pid)
     assert.equal(info.version,version)

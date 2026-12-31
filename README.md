@@ -1,7 +1,7 @@
 <p align="center"><img src="packages/desktop/apps/desktop/assets/bloodcode/app.png" width="84" alt="BloodCode icon"></p>
 <h1 align="center">BloodCode</h1>
 <p align="center">A native Windows coding assistant with a Rust server, a Rune desktop client and local LLM subagents.</p>
-<p align="center"><a href="https://github.com/Hqzdev/BloodCode/releases/download/v0.2.0-native/BloodCode-0.2.0-native-Windows-x64.zip"><strong>Download for Windows x64</strong></a> · <a href="README.ru.md">Русский</a> · <a href="docs/bloodcode/benchmarks/README.md">Benchmarks</a> · <a href="LICENSE">MIT</a></p>
+<p align="center"><a href="https://github.com/Hqzdev/BloodCode/releases/download/v0.3.0-native/BloodCode-0.3.0-native-Windows-x64.zip"><strong>Download for Windows x64</strong></a> · <a href="README.ru.md">Русский</a> · <a href="docs/bloodcode/benchmarks/README.md">Benchmarks</a> · <a href="LICENSE">MIT</a></p>
 
 BloodCode is an independent rework of [OpenCode](https://github.com/anomalyco/opencode/tree/5e57df8701866727c9d7ff8ba19d0d2b962d1f28). Ask a question, inspect a project, or send a change through **AGENTS**. The server assigns the work, collects a shared diff and requests your approval before writing files.
 
@@ -31,9 +31,17 @@ There were 15 launches per desktop scenario and 30 timed samples per API operati
 
 ## Get started
 
-1. Download the [Windows release](https://github.com/Hqzdev/BloodCode/releases/tag/v0.2.0-native), verify its SHA-256 and extract the entire ZIP. This experimental build is unsigned.
+1. Download the [Windows release](https://github.com/Hqzdev/BloodCode/releases/tag/v0.3.0-native), verify its SHA-256 and extract the entire ZIP. This experimental build has no Windows Authenticode signature.
 2. Start a local OpenAI-compatible server with tool support. The included preset expects `qwen3.5-9b` at `http://127.0.0.1:11434/v1`. The archive does not include inference software or model weights.
 3. Run `Start-Team-Qwen.cmd`, open a project and click the agent name below the composer. Select **AGENTS · Разработка** to delegate coding work. For a regular chat, choose Build.
+
+### Updates from GitHub Releases
+
+On 0.2, extract the [new build](https://github.com/Hqzdev/BloodCode/releases/latest) once into a writable folder. Close the previous client and stop its service. Start the same profile from the new folder.
+
+From 0.3 onward, BloodCode checks for stable releases at startup and every 15 minutes. It downloads the new version in the background. Finish active tasks, close terminals and choose **Install and restart** when prompted. You can check manually from the menu or disable automatic checks in settings.
+
+The client verifies the signed release metadata and the archive's SHA-256. Only packaged files are replaced. Settings and conversation history stay in your profile. [Release procedure](packages/server-rs/README.md#выпуск-обновления)
 
 ### Pick a workflow
 

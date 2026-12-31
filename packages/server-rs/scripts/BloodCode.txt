@@ -1,5 +1,14 @@
 BloodCode для Windows x64
-Релиз 0.2.0-native на базе OpenCode и Rune
+На базе OpenCode и Rune
+
+Обновления
+
+Примерно через 8 секунд после запуска и каждые 15 минут BloodCode проверяет GitHub Releases.
+Новая версия скачивается в фоне. Проверить обновления можно и вручную через меню.
+После проверки подписи и архива завершите задачи, закройте терминалы и другие профили BloodCode.
+Нажмите «Установить и перезапустить». Приложение откроется в том же профиле.
+Для установки нужна папка с правом записи. Проверку можно отключить в настройках.
+https://github.com/Hqzdev/BloodCode/releases/latest
 
 Режимы AGENTS
 
@@ -55,7 +64,7 @@ Explore, Implement, Review, Verify — вручную назначить одн�
 
 Как запустить с прежним профилем
 
-Распакуйте папку целиком и откройте BloodCode.exe. Оставьте bloodcode-server.exe, bloodcode-server.version и notification-icon.png рядом с ним. Для обычного запуска не требуются Node.js, Bun или установленный Rust. Сборка экспериментальная, без цифровой подписи.
+Распакуйте папку целиком и откройте BloodCode.exe. Оставьте bloodcode-server.exe, bloodcode-server.version и notification-icon.png рядом с ним. Для обычного запуска не требуются Node.js, Bun или установленный Rust. У файлов EXE нет подписи Windows Authenticode.
 
 Оформление
 

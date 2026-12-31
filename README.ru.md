@@ -1,7 +1,7 @@
 <p align="center"><img src="packages/desktop/apps/desktop/assets/bloodcode/app.png" width="84" alt="Значок BloodCode"></p>
 <h1 align="center">BloodCode</h1>
 <p align="center">Нативный помощник программиста для Windows. Сервер на Rust, интерфейс Rune и субагенты для локальных языковых моделей.</p>
-<p align="center"><a href="https://github.com/Hqzdev/BloodCode/releases/download/v0.2.0-native/BloodCode-0.2.0-native-Windows-x64.zip"><strong>Скачать для Windows x64</strong></a> · <a href="README.md">English</a> · <a href="docs/bloodcode/benchmarks/README.md">Замеры</a> · <a href="LICENSE">MIT</a></p>
+<p align="center"><a href="https://github.com/Hqzdev/BloodCode/releases/download/v0.3.0-native/BloodCode-0.3.0-native-Windows-x64.zip"><strong>Скачать для Windows x64</strong></a> · <a href="README.md">English</a> · <a href="docs/bloodcode/benchmarks/README.md">Замеры</a> · <a href="LICENSE">MIT</a></p>
 
 BloodCode — независимая переработка [OpenCode](https://github.com/anomalyco/opencode/tree/5e57df8701866727c9d7ff8ba19d0d2b962d1f28). Можно задать вопрос о проекте или поручить изменение команде **AGENTS**. Сервер распределит работу между субагентами, соберёт общий патч и запросит ваше подтверждение перед записью.
 
@@ -31,9 +31,17 @@ BloodCode — независимая переработка [OpenCode](https://g
 
 ## Быстрый старт
 
-1. Скачайте [релиз для Windows x64](https://github.com/Hqzdev/BloodCode/releases/tag/v0.2.0-native), сверьте SHA-256 и распакуйте весь архив. Сборка экспериментальная, без цифровой подписи.
+1. Скачайте [релиз для Windows x64](https://github.com/Hqzdev/BloodCode/releases/tag/v0.3.0-native), сверьте SHA-256 и распакуйте весь архив. Эта экспериментальная сборка не имеет подписи Windows Authenticode.
 2. Запустите локальную модель с OpenAI-совместимым API и поддержкой инструментов. Стандартный профиль ожидает `qwen3.5-9b` на `http://127.0.0.1:11434/v1`. Сервер генерации и веса модели устанавливаются отдельно.
 3. Откройте `Start-Team-Qwen.cmd`, выберите папку проекта и нажмите название агента под полем ввода. Для обычного диалога используйте Build.
+
+### Обновления из GitHub Releases
+
+Если у вас версия 0.2, один раз распакуйте [новую сборку](https://github.com/Hqzdev/BloodCode/releases/latest) в отдельную папку с правом записи. Закройте прежний клиент и остановите его службу. Запускайте тот же профиль из новой папки.
+
+Начиная с 0.3, BloodCode проверяет стабильный релиз при запуске и затем каждые 15 минут. Новая версия загружается в фоне. Когда появится уведомление, завершите задачи, закройте терминалы и нажмите **Установить и перезапустить**. Для ручной проверки выберите **Проверить наличие обновлений…**. Фоновую проверку можно отключить в настройках.
+
+Клиент проверяет подпись данных релиза и SHA-256 архива. Обновление заменяет только файлы поставки. История и настройки остаются в профиле. [Как выпустить обновление](packages/server-rs/README.md#выпуск-обновления)
 
 ## Режимы AGENTS
 

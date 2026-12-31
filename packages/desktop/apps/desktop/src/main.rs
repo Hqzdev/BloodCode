@@ -56,7 +56,6 @@ fn main() {
             for dir in ["state", "config", "data", "cache"] {
                 env::set_var(format!("XDG_{}_HOME", dir.to_uppercase()), root.join(dir));
             }
-            env::set_var("OPENCODE_DISABLE_AUTOUPDATE", "1");
             env::set_var("OPENCODE_DISABLE_TELEMETRY", "1");
         }
         // Start the private service while Rune initializes the renderer. If this fails, the
