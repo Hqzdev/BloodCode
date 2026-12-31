@@ -2,6 +2,10 @@
 setlocal
 set "BLOODCODE_PROFILE=%LOCALAPPDATA%\BloodCode-Qwen"
 set "OPENCODE_NATIVE_LOCAL_MODEL=qwen3.5-9b"
+if exist "%BLOODCODE_PROFILE%\data\opencode\opencode.db" goto configured
+"%~dp0bloodcode-server.exe" --bloodcode-profile restore >nul
+if errorlevel 1 goto failed
+:configured
 set "CONFIGDIR=%BLOODCODE_PROFILE%\config\bloodcode"
 if exist "%CONFIGDIR%\bloodcode.json" goto launch
 if exist "%BLOODCODE_PROFILE%\config\opencode\opencode.json" goto launch

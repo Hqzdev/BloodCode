@@ -1,7 +1,7 @@
 <p align="center"><img src="packages/desktop/apps/desktop/assets/bloodcode/app.png" width="84" alt="Значок BloodCode"></p>
 <h1 align="center">BloodCode</h1>
 <p align="center">Нативный помощник программиста для Windows. Сервер на Rust, интерфейс Rune и субагенты для локальных языковых моделей.</p>
-<p align="center"><a href="https://github.com/Hqzdev/BloodCode/releases/download/v0.3.0-native/BloodCode-0.3.0-native-Windows-x64.zip"><strong>Скачать для Windows x64</strong></a> · <a href="README.md">English</a> · <a href="docs/bloodcode/benchmarks/README.md">Замеры</a> · <a href="LICENSE">MIT</a></p>
+<p align="center"><a href="https://github.com/Hqzdev/BloodCode/releases/download/v0.4.0-native/BloodCode-0.4.0-native-Windows-x64.zip"><strong>Скачать для Windows x64</strong></a> · <a href="README.md">English</a> · <a href="docs/bloodcode/benchmarks/README.md">Замеры</a> · <a href="LICENSE">MIT</a></p>
 
 BloodCode — независимая переработка [OpenCode](https://github.com/anomalyco/opencode/tree/5e57df8701866727c9d7ff8ba19d0d2b962d1f28). Можно задать вопрос о проекте или поручить изменение команде **AGENTS**. Сервер распределит работу между субагентами, соберёт общий патч и запросит ваше подтверждение перед записью.
 
@@ -31,9 +31,17 @@ BloodCode — независимая переработка [OpenCode](https://g
 
 ## Быстрый старт
 
-1. Скачайте [релиз для Windows x64](https://github.com/Hqzdev/BloodCode/releases/tag/v0.3.0-native), сверьте SHA-256 и распакуйте весь архив. Эта экспериментальная сборка не имеет подписи Windows Authenticode.
+1. Скачайте [релиз для Windows x64](https://github.com/Hqzdev/BloodCode/releases/tag/v0.4.0-native), сверьте SHA-256 и распакуйте весь архив. Эта экспериментальная сборка не имеет подписи Windows Authenticode.
 2. Запустите локальную модель с OpenAI-совместимым API и поддержкой инструментов. Стандартный профиль ожидает `qwen3.5-9b` на `http://127.0.0.1:11434/v1`. Сервер генерации и веса модели устанавливаются отдельно.
 3. Откройте `Start-Team-Qwen.cmd`, выберите папку проекта и нажмите название агента под полем ввода. Для обычного диалога используйте Build.
+
+### Где хранятся чаты и проекты
+
+В версии 0.4 у каждого стандартного профиля есть отдельная папка в `%LOCALAPPDATA%\BloodCode Backups`. Для основного профиля откройте `%LOCALAPPDATA%\BloodCode Backups\BloodCode`. BloodCode автоматически сохраняет три последние исправные версии. В них входят чаты, вложения, список проектов, настройки, состояние окон и файлы встроенных проектов.
+
+После переустановки запустите тот же профиль под той же учётной записью Windows. Если основной базы нет, BloodCode проверит копии и восстановит недостающие файлы из последней исправной до открытия чата. Существующие файлы сохраняются. Папки внешних проектов оставьте по прежним путям. Учётные данные из хранилища Windows и содержимое внешних репозиториев в копию не входят.
+
+Эти копии находятся на этом компьютере и могут содержать приватные данные. Перед переустановкой Windows или заменой диска сохраните их отдельно. [Как проверить копию](packages/server-rs/README.md#резервные-копии-профиля)
 
 ### Обновления из GitHub Releases
 

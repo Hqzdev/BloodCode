@@ -62,6 +62,36 @@ fn main() {
         // existing discovery path can still start the server after the window is ready.
         let mut args = env::args_os().skip(1);
         let local = args.len() == 0 || args.next().is_some_and(|a| a == "--live");
+        // Restore before either process can create an empty database, including Rune's
+        // window state. The ordinary warm launch does not start a recovery process.
+        if local && (!root.join("data/opencode/opencode.db").is_file()
+            || !root.join("rune/data/rune-opencode/opencode.sqlite").is_file()
+            || root.join("state/opencode/restore-pending").exists())
+        {
+            use std::os::windows::process::CommandExt;
+            use std::process::{Command, Stdio};
+            let result = env::current_exe().and_then(|exe| {
+                Command::new(exe.with_file_name("bloodcode-server.exe"))
+                    .args(["--bloodcode-profile", "restore"])
+                    .creation_flags(0x0800_0000)
+                    .stdin(Stdio::null())
+                    .output()
+            });
+            let error = match result {
+                Ok(out) if out.status.success() => None,
+                Ok(out) => Some(String::from_utf8_lossy(&out.stderr).into_owned()),
+                Err(e) => Some(e.to_string()),
+            };
+            if let Some(reason) = error {
+                use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR};
+                let message: Vec<_> = format!("Не удалось восстановить профиль BloodCode. Запуск остановлен, чтобы сохранить историю.\n\n{reason}\0")
+                    .encode_utf16().collect();
+                let title: Vec<_> = "BloodCode\0".encode_utf16().collect();
+                // SAFETY: both UTF-16 strings are NUL-terminated and outlive this modal call.
+                unsafe { MessageBoxW(std::ptr::null_mut(), message.as_ptr(), title.as_ptr(), MB_ICONERROR); }
+                return;
+            }
+        }
         if local && !root.join("state/opencode/service.json").exists()
             && let Ok(exe) = env::current_exe()
         {

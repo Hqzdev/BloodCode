@@ -14,6 +14,8 @@ mod mcp;
 mod media;
 mod mobile;
 mod patch;
+#[cfg(windows)]
+mod profile;
 mod sessions;
 mod shell;
 mod storage;
@@ -392,6 +394,12 @@ fn profile_root() -> Result<PathBuf> {
 async fn main() -> Result<()> {
     let args = env::args().skip(1).collect::<Vec<_>>();
     #[cfg(windows)]
+    if let [flag, op] = args.as_slice()
+        && flag == "--bloodcode-profile"
+    {
+        return profile::run(op);
+    }
+    #[cfg(windows)]
     if args.first().is_some_and(|arg| arg == "--bloodcode-update") {
         let result = tokio::task::spawn_blocking(move || update::run(&args[1..])).await?;
         if let Err(e) = &result {
@@ -415,6 +423,8 @@ async fn main() -> Result<()> {
         println!("bloodcode-server serve --service [--port 0]");
         return Ok(());
     }
+    #[cfg(windows)]
+    profile::restore(&root)?;
     for dir in [
         "config/bloodcode",
         "state/opencode",
@@ -484,6 +494,8 @@ async fn main() -> Result<()> {
     automation::start(&app)?;
     mobile::listen(&app);
     mcp::start_local(&app)?;
+    #[cfg(windows)]
+    let backup_thread = profile::watch(&app)?;
     let router = Router::new()
         .route(
             "/api/experimental/browser/tunnel",
@@ -532,6 +544,12 @@ async fn main() -> Result<()> {
         _=app.stop.cancelled()=>tokio::time::timeout(Duration::from_secs(2),&mut serving).await.unwrap_or(Ok(())),
     };
     terminal::close_all(&app);
+    #[cfg(windows)]
+    if let Some(worker) = backup_thread {
+        app.stop.cancel();
+        worker.thread().unpark();
+        let _ = worker.join();
+    }
     let _ = fs::remove_file(reg);
     result?;
     Ok(())
