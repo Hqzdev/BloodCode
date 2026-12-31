@@ -1,0 +1,57 @@
+[workspace]
+resolver = "3"
+
+[package]
+name = "bloodcode-server"
+version = "0.2.0"
+edition = "2024"
+license = "MIT"
+
+[dependencies]
+reqwest = {version="0.13",default-features=false,features=["native-tls","json","multipart","form","blocking","query"]}
+sha2 = "0.10"
+ring = "0.17"
+snow = "0.10"
+chrono = {version="0.4",features=["clock"]}
+cron = "0.15"
+humantime="2"
+mime_guess="2"
+serde_yaml="0.9"
+percent-encoding="2"
+windows-sys={version="0.61",features=["Win32_System_ProcessStatus","Win32_System_Threading","Win32_System_Memory"]}
+axum = { version = "0.8", features = ["ws", "macros"] }
+tokio = { version = "1", features = ["full"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
+tokio-util = "0.7"
+futures-util = "0.3"
+serde = {version = "1", features = ["derive"]}
+serde_json = "1"
+rusqlite = {version = "0.41", features = ["bundled", "backup"]}
+opencode-ai = { path = "../ai-rs/crates/opencode-ai", features = ["all-providers"] }
+anyhow = "1"
+base64 = "0.22"
+subtle = "2"
+uuid = {version="1",features=["v4","v7"]}
+url = "2"
+ignore = "0.4"
+rayon = "1"
+memchr = "2"
+portable-pty = "0.9"
+tempfile = "3"
+fs2 = "0.4"
+async-stream = "0.3"
+notify = { version = "8.2.0", default-features = false }
+keyring = { version = "3.6.3", default-features = false, features = ["windows-native"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 8
+strip = "debuginfo"
+
+[profile.fast]
+inherits = "release"
+lto = false
+codegen-units = 16
+
+[profile.dev]
+debug = 0

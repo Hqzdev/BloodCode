@@ -1,0 +1,17 @@
+{
+  "model": "local/qwen3.5-9b",
+  "provider": {
+    "local": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "Local",
+      "options": { "baseURL": "http://127.0.0.1:11434/v1" },
+      "models": {
+        "qwen3.5-9b": {
+          "name": "Qwen3.5-9B",
+          "limit": { "context": 16384, "output": 4096 },
+          "harness": true
+        }
+      }
+    }
+  }
+}
