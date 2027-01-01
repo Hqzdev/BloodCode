@@ -160,7 +160,8 @@ pub fn handle(
     let file = a.root.join("cache/tmp").join(format!("{key}.log"));
     let stdout = fs::File::create_new(&file)?;
     let stderr = stdout.try_clone()?;
-    let mut cmd = tokio::process::Command::new("powershell.exe");
+    let shell = platform::shell();
+    let mut cmd = platform::command(&shell, command, true);
     if let Some(sid) = &session
         && let Some(env) = store::get(&a.db.lock().unwrap(), "env", sid)?
     {
@@ -172,19 +173,15 @@ pub fn handle(
             }
         }
     }
-    #[cfg(windows)]
-    cmd.creation_flags(0x08000000);
-    let script = format!("[Console]::OutputEncoding=[Text.Encoding]::UTF8\n{command}");
     let mut child = cmd
         .current_dir(&dir)
-        .args(["-NoProfile", "-NonInteractive", "-Command", &script])
         .stdin(Stdio::null())
         .stdout(stdout)
         .stderr(stderr)
         .kill_on_drop(true)
         .spawn()?;
     let cancel = a.stop.child_token();
-    let mut info = json!({"id":key,"command":command,"shell":"powershell.exe","pid":child.id(),"cwd":dir,"file":file,"status":"running","time":{"started":now()},"metadata":v.get("metadata").cloned().unwrap_or_else(||json!({}))});
+    let mut info = json!({"id":key,"command":command,"shell":shell,"pid":child.id(),"cwd":dir,"file":file,"status":"running","time":{"started":now()},"metadata":v.get("metadata").cloned().unwrap_or_else(||json!({}))});
     if let Some(sid) = &session {
         session_update(a, sid, &mid, &dir, &info, false)?
     }

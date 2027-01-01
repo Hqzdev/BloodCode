@@ -10,7 +10,14 @@ include!("host_chunks.rs");
 #[cfg(feature = "embed-plugins")]
 include!("web_plugins.rs");
 
+include!("../../../blood-macos/link.rs");
 fn main() {
+    println!("cargo:rustc-check-cfg=cfg(bloodcode_core)");
+    println!("cargo:rerun-if-env-changed=OPENCODE_RUST_SERVER");
+    link_blood();
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") && std::env::var_os("OPENCODE_RUST_SERVER").is_some() {
+        println!("cargo:rustc-cfg=bloodcode_core");
+    }
     #[cfg(feature = "embed-plugins")]
     {
         println!("cargo:rerun-if-changed=embed_plugins.rs");

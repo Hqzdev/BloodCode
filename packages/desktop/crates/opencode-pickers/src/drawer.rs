@@ -280,6 +280,7 @@ pub(crate) const fn menu_scroll_key(kind: Kind) -> &'static str {
     match kind {
         Kind::Agent => "picker-drawer-agent-scroll",
         Kind::Effort => "picker-drawer-effort-scroll",
+        Kind::Access => "picker-drawer-access-scroll",
         Kind::Speed => "picker-drawer-speed-scroll",
         Kind::Model => "picker-drawer-scroll",
         Kind::Project => "picker-scroll",

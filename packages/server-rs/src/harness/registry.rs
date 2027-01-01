@@ -83,7 +83,7 @@ impl Catalog {
             for (id, desc) in [
                 (
                     "run_tests",
-                    "Run a project test command in PowerShell with approval, returning exit status and diagnostics.",
+                    "Run a project test command in the system shell with approval, returning exit status and diagnostics.",
                 ),
                 (
                     "get_errors",

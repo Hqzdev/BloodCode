@@ -101,6 +101,13 @@ enum Workflow {
 
 impl Workflow {
     fn choose(turn: &Turn, read_only: bool) -> Self {
+        #[cfg(any(target_os = "macos", feature = "blood-core"))]
+        return match blood::workflow(&turn.agent, read_only) {
+            1 => Self::Review,
+            3 if !read_only => Self::Build(harness::workspace::mentioned(&turn.d, &turn.task)),
+            _ => Self::Research,
+        };
+        #[cfg(not(any(target_os = "macos", feature = "blood-core")))]
         match turn.agent.as_str() {
             "agents-review" => Self::Review,
             "agents-research" => Self::Research,
@@ -231,7 +238,11 @@ impl Run<'_> {
                         out,
                         "implement",
                         "Черновик правки",
-                        ".",
+                        if paths.len() == 1 && t.access == tools::Access::Full {
+                            paths[0].as_str()
+                        } else {
+                            "."
+                        },
                         format!("{goal}{hint}"),
                     )
                     .await?;

@@ -1,0 +1,37 @@
+namespace bloodcode
+
+// The cursor counts bytes, not characters. Keep PTY output opaque for Ghostty.
+@export("bc_replay")
+pub fn replay(tail: u64, available: u64, cursor: i64) -> u64 {
+    if cursor < 0 { return 0 }
+    std.num.clamp(std.u64.saturating_sub(tail, cursor.to_u64()), 0, available)
+}
+
+@export("bc_trim")
+pub fn trim_history(length: u64) -> u64 {
+    std.u64.saturating_sub(length, 128 * 1024)
+}
+
+@export("bc_dimension")
+pub fn dimension(value: u64) -> u64 {
+    std.num.clamp(value, 1, 1000)
+}
+
+@export("bc_ticket")
+pub fn ticket(same_terminal: u8, age_ms: u64) -> u8 {
+    if same_terminal == 1 && age_ms < 30000 { 1 } else { 0 }
+}
+
+test "PTY reconnect, bounds and expiring tickets" {
+    assert replay(100, 24, -1) == 0
+    assert replay(100, 24, 90) == 10
+    assert replay(100, 24, 10) == 24
+    assert replay(100, 24, 101) == 0
+    assert trim_history(100) == 0
+    assert trim_history(131074) == 2
+    assert dimension(0) == 1
+    assert dimension(5000) == 1000
+    assert ticket(1, 29999) == 1
+    assert ticket(1, 30000) == 0
+    assert ticket(0, 1) == 0
+}

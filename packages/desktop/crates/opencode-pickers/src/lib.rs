@@ -64,7 +64,7 @@ pub use shared::{
 pub use workspace::{CONSOLE_INTEGRATION, WorkspaceAccount, WorkspaceHeaderInfo, WorkspaceRole};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Kind { Agent, Model, Effort, Speed, Project }
+pub enum Kind { Agent, Model, Effort, Speed, Access, Project }
 
 pub const ADD_PROJECT_KEY: &str = "+add";
 
@@ -85,7 +85,7 @@ impl ModelAction {
 
 impl Kind {
     pub fn key(self) -> &'static str {
-        match self { Self::Agent => "agent", Self::Model => "model", Self::Effort => "effort", Self::Speed => "speed", Self::Project => "project" }
+        match self { Self::Agent => "agent", Self::Model => "model", Self::Effort => "effort", Self::Speed => "speed", Self::Access => "pc-access", Self::Project => "project" }
     }
 
     /// Its trigger's and menu's name: Choose model, Choose agent, Choose model variant, Choose model speed.
@@ -94,6 +94,7 @@ impl Kind {
             Self::Agent => opencode_i18n::t!("ui.promptInput.chooseAgent"),
             Self::Model => opencode_i18n::t!("ui.promptInput.chooseModel"),
             Self::Effort => opencode_i18n::t!("ui.promptInput.chooseVariant"),
+            Self::Access => view::access::heading(),
             Self::Speed => opencode_i18n::t!("ui.promptInput.chooseSpeed"),
             Self::Project => opencode_i18n::t!("session.new.project.trigger.tooltip"),
         }
@@ -182,6 +183,9 @@ pub struct Target {
 /// Window-scoped composer picker UI state (open overlay, highlight, picks, hover, prefs).
 #[derive(Default)]
 pub struct PickersState {
+    /// Transient slider preview. Only commit the final value to the session.
+    pub(crate) effort_preview: Option<f32>,
+    pub(crate) access: HashMap<String, &'static str>,
     /// The non-routed composer that opened this overlay, cleared on close.
     pub target: Option<Box<Target>>,
     /// Open popover menu from the model picker's OpenCode header (Account switcher or Go usage).

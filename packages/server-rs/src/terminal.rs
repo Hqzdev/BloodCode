@@ -32,10 +32,30 @@ fn start(a: &Shared, d: &str, v: &V) -> Result<Arc<Terminal>> {
         Path::new(cwd).is_absolute() && Path::new(cwd).is_dir(),
         "Invalid working directory"
     );
-    let shell = v["command"].as_str().unwrap_or("powershell.exe");
+    let default = platform::shell();
+    let shell = v["command"]
+        .as_str()
+        .filter(|c| !c.is_empty())
+        .unwrap_or(&default);
     let args = v["args"].as_array().cloned().unwrap_or_default();
     let mut cmd = CommandBuilder::new(shell);
     cmd.cwd(cwd);
+    #[cfg(unix)]
+    {
+        cmd.env("TERM", "xterm-256color");
+        cmd.env("COLORTERM", "truecolor");
+        if env::var_os("LANG").is_none() {
+            cmd.env("LANG", "en_US.UTF-8");
+        }
+        if args.is_empty()
+            && matches!(
+                Path::new(shell).file_name().and_then(|v| v.to_str()),
+                Some("zsh" | "bash" | "sh" | "fish")
+            )
+        {
+            cmd.arg("-l");
+        }
+    }
     for arg in &args {
         cmd.arg(arg.as_str().context("Invalid argument")?)
     }
@@ -77,6 +97,9 @@ fn start(a: &Shared, d: &str, v: &V) -> Result<Arc<Terminal>> {
             let mut h = t.history.lock().unwrap();
             h.0 += n as u64;
             h.1.extend(&buf[..n]);
+            #[cfg(any(target_os = "macos", feature = "blood-core"))]
+            let discard = blood::discard(h.1.len());
+            #[cfg(not(any(target_os = "macos", feature = "blood-core")))]
             let discard = h.1.len().saturating_sub(128 * 1024);
             h.1.drain(..discard);
             let _ = t.tx.send(Bytes::copy_from_slice(&buf[..n]));
@@ -137,7 +160,15 @@ pub fn handle(a: &Shared, m: &str, path: &[&str], d: &str, v: &V) -> Result<V> {
             let mut info = t.info.lock().unwrap();
             if m == "PUT" {
                 if v["size"].is_object() {
-                    let size = |k: &str| v["size"][k].as_u64().unwrap_or(80).clamp(1, 1000) as u16;
+                    let size = |k: &str| {
+                        let value = v["size"][k].as_u64().unwrap_or(80);
+                        #[cfg(any(target_os = "macos", feature = "blood-core"))]
+                        return blood::dimension(value);
+                        #[cfg(not(any(target_os = "macos", feature = "blood-core")))]
+                        {
+                            value.clamp(1, 1000) as u16
+                        }
+                    };
                     t.master.lock().unwrap().resize(PtySize {
                         rows: size("rows"),
                         cols: size("cols"),
@@ -167,7 +198,14 @@ pub async fn connect(
     let ticket = q
         .get("ticket")
         .and_then(|k| a.terminals.tickets.lock().unwrap().remove(k))
-        .is_some_and(|(id, time)| id == key && time.elapsed() < Duration::from_secs(30));
+        .is_some_and(|(id, time)| {
+            #[cfg(any(target_os = "macos", feature = "blood-core"))]
+            return blood::ticket(id == key, time.elapsed());
+            #[cfg(not(any(target_os = "macos", feature = "blood-core")))]
+            {
+                id == key && time.elapsed() < Duration::from_secs(30)
+            }
+        });
     if !allowed(&a, &h) && !ticket {
         return StatusCode::UNAUTHORIZED.into_response();
     }
@@ -181,6 +219,9 @@ pub async fn connect(
 async fn serve(t: Arc<Terminal>, mut ws: WebSocket, cursor: i64) {
     let (mut rx, bytes, pos) = {
         let h = t.history.lock().unwrap();
+        #[cfg(any(target_os = "macos", feature = "blood-core"))]
+        let n = blood::replay(h.0, h.1.len(), cursor);
+        #[cfg(not(any(target_os = "macos", feature = "blood-core")))]
         let n = if cursor < 0 {
             0
         } else {

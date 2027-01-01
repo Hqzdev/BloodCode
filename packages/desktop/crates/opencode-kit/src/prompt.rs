@@ -9,6 +9,9 @@ use crate::model::{self, Delivery};
 /// so a local copy shown before the server's arrives is replaced rather than doubled.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Prompt {
+    /// Desktop-only decision. Do not restore elevated access from serialized drafts.
+    #[serde(skip)]
+    pub pc_access: Option<&'static str>,
     pub id: Option<String>,
     pub text: String,
     pub files: Vec<FileInput>,
@@ -147,6 +150,7 @@ impl Prompt {
 
     fn body_with(&self, inline: &dyn Fn(usize, &Inline) -> String) -> Value {
         let mut body = self.input(inline);
+        if let Some(access) = self.pc_access { body["pcAccess"] = access.into(); }
         if let Some(id) = &self.id {
             body["id"] = id.clone().into();
         }
@@ -365,9 +369,10 @@ fn write_comment(comment: &crate::quote::PromptComment, out: &mut Vec<u8>) -> se
 
 fn write_prompt_body(prompt: &Prompt, out: &mut Vec<u8>) -> serde_json::Result<()> {
     // Destructure exhaustively so adding a field to `Prompt` updates this serializer.
-    let Prompt { id, text, files, delivery, agents, skills, display_text, catalog_mentions, attachments, command: _, comments, agent, model } = prompt;
+    let Prompt { pc_access, id, text, files, delivery, agents, skills, display_text, catalog_mentions, attachments, command: _, comments, agent, model } = prompt;
     let text = text.as_str();
     write_field(out, b"{\"text\":", text)?;
+    if let Some(access) = pc_access { write_field(out, b",\"pcAccess\":", *access)?; }
     if !files.is_empty() { write_seq(out, b",\"files\":[", files, write_file_input)?; }
     if !agents.is_empty() {
         write_seq(out, b",\"agents\":[", agents, |a: &AgentInput, out: &mut Vec<u8>| { let AgentInput { name, mention } = a; crate::json::to_writer_dyn(out, &AgentRef { name, mention: mention.as_ref() }) })?;

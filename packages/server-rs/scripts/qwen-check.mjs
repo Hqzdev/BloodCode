@@ -28,20 +28,20 @@ const server=http.createServer(async(req,res)=>{
 await new Promise(r=>server.listen(0,'127.0.0.1',r))
 fs.writeFileSync(path.join(ctx.root,'config/opencode/opencode.json'),JSON.stringify({provider:{local:{npm:'@ai-sdk/openai-compatible',options:{baseURL:'http://127.0.0.1:'+server.address().port+'/v1'},models:{'qwen-test':{limit:{context:16384}}}}}}))
 const read=['read',{path:'app.ts'}],edit=['edit',{path:'app.ts',oldText:'const name = "old";',newText:'const name = "new";'}]
-async function run(list,agent='build',text='Inspect app.ts',decide=()=> 'once'){
+async function run(list,agent='build',text='Inspect app.ts',decide=()=> 'once',variant,pcAccess,permissions){
  actions=list;wire=[];step=0
- const sid=(await s.call('/api/session','POST',{agent,model:{providerID:'local',id:'qwen-test'},location:{directory:dir}})).data.id,url='/api/session/'+sid
- await s.call(url+'/prompt','POST',{text})
+ const sid=(await s.call('/api/session','POST',{agent,permissions,model:{providerID:'local',id:'qwen-test',variant},location:{directory:dir}})).data.id,url='/api/session/'+sid
+ await s.call(url+'/prompt','POST',{text,pcAccess})
  const asked=[]
  for(let loop=0;loop<500;loop++){
   for(const p of (await s.call(url+'/permission')).data){
-    asked.push(p.action);assert.notEqual(p.action,'shell')
+    asked.push(p.action);if(p.action==='shell')assert.equal(pcAccess,'auto')
     await s.call(url+'/permission/'+p.id+'/reply','POST',{decision:decide(p)})
   }
   const msg=(await s.call(url+'/message?order=desc&limit=2')).data.find(m=>m.type==='assistant'&&m.time.completed)
   if(msg){
     assert(!msg.error,JSON.stringify(msg.error))
-    return {asked,text:msg.content[0].text,steps:msg.content.slice(1).map(p=>p.state),tools:wire[0].tools?.map(d=>d.function.name)??[]}
+    return {msg,url,asked,text:msg.content[0].text,steps:msg.content.slice(1).map(p=>p.state),tools:wire[0].tools?.map(d=>d.function.name)??[]}
   }
   await delay(15)
  }
@@ -50,7 +50,49 @@ async function run(list,agent='build',text='Inspect app.ts',decide=()=> 'once'){
 try{
  s=await service(exe,ctx)
  const ids=(await s.call('/api/agent')).data.map(p=>p.id)
- assert(ids.includes('build-fast')&&ids.includes('build-deep'))
+ assert.deepEqual(ids,['agents','build','plan'])
+ const levels=['light','medium','high','very-high','ultra']
+ const model=(await s.call('/api/model')).data.find(m=>m.id==='qwen-test')
+ assert.deepEqual(model.variants.map(v=>v.id),levels)
+ assert.equal(model.experimental.defaultVariant,'medium')
+ for(const [i,variant] of levels.entries()){
+   const {msg,url}=await run([],null,'Привет',undefined,variant)
+   assert.equal(msg.agent,'agents')
+   assert.equal(msg.model.variant,variant)
+   assert.equal(wire.length,1)
+   assert.equal(wire[0].chat_template_kwargs.enable_thinking,i>=2)
+   assert.equal(wire[0].max_completion_tokens ?? wire[0].max_tokens,[1024,2048,3072,3584,4096][i])
+   const ref={providerID:'local',id:'qwen-test'}
+   await assert.rejects(s.call(url+'/model','POST',{model:{...ref,variant:'unknown'}}))
+   assert.equal((await s.call(url)).data.model.variant,variant)
+   await s.call(url+'/model','POST',{model:{...ref,variant:levels[(i+1)%5]}})
+   assert.equal((await s.call(url)).data.model.variant,levels[(i+1)%5])
+ }
+ const current=await run([],null,'Привет')
+ assert.equal(current.msg.model.variant,'medium')
+ const session=current.url
+ const modelRef={providerID:'local',id:'qwen-test',variant:'very-high'}
+ await s.call(session+'/model','POST',{model:modelRef})
+ for(const agent of ['build','plan','agents']){
+   await s.call(session+'/agent','POST',{agent})
+   const state=(await s.call(session)).data
+   assert.equal(state.agent,agent)
+   assert.equal(state.model.variant,'very-high')
+   const previous=new Set((await s.call(session+'/message')).data.map(m=>m.id))
+   wire=[]
+   await s.call(session+'/prompt','POST',{text:'Привет'})
+   let answer
+   for(let i=0;i<250&&!answer;i++){
+     await delay(15)
+     answer=(await s.call(session+'/message')).data.find(m=>!previous.has(m.id)&&m.type==='assistant'&&m.time.completed)
+   }
+   assert.equal(answer?.agent,agent)
+   assert.equal(answer.model.variant,'very-high')
+   assert.equal(wire[0].chat_template_kwargs.enable_thinking,true)
+   assert.equal(wire[0].max_completion_tokens ?? wire[0].max_tokens,3584)
+ }
+ console.log('OK same session AGENTS -> Build -> Plan -> AGENTS with Very High')
+ console.log('OK AGENTS, all five levels, default, validation and session changes')
  for(const [agent,task,thinking] of [['build-fast','Explain architecture',false],['build-deep','Hi',true],['build','Сколько будет 2+2?',false],['build','Найди причину deadlock',true]]){
   const {tools}=await run([],agent,task)
   assert.equal(wire[0].chat_template_kwargs.enable_thinking,thinking)
@@ -68,6 +110,26 @@ try{
   }
  }
  console.log('OK modes, direct question and thinking flags')
+ await assert.rejects(s.call(session+'/prompt','POST',{text:'Hi',pcAccess:'unknown'}))
+ for(const [access,asked] of [['ask',['read','edit']],['auto',['edit']],['full',[]],[undefined,['read','edit']]]){
+   fs.writeFileSync(file,code)
+   const r=await run([read,edit],'build','Update the variable',undefined,'high',access)
+   assert.deepEqual(r.asked,asked)
+   assert.match(fs.readFileSync(file,'utf8'),/const name = "new"/)
+ }
+ fs.writeFileSync(file,code)
+ const protectedPlan=await run([edit],'plan','Change the variable',undefined,'ultra','full')
+ assert(!protectedPlan.tools.includes('edit')&&!protectedPlan.tools.includes('shell'))
+ assert.equal(fs.readFileSync(file,'utf8'),code)
+ assert.deepEqual((await run([['read',{path:'.env'}]],'build','Inspect the project',()=> 'reject','light','auto')).asked,['read'])
+ const block=await run([read,edit],'build','Update the variable',undefined,'medium','full',[{action:'edit',resource:'*',effect:'deny'}])
+ assert.match(block.text,/запрещён/)
+ assert.equal(fs.readFileSync(file,'utf8'),code)
+ const cmd=await run([['shell',{command:'Write-Output 42'}]],'build','Run a command',()=> 'reject','light','auto')
+ assert.deepEqual(cmd.asked,['shell'])
+ assert.match(cmd.text,/запрещён/)
+ console.log('OK explicit session denial overrides full access, auto requires shell approval')
+ console.log('OK PC access, unknown level rejected, sensitive file prompt, Plan stays read-only')
  const plan=await run([edit,['shell',{command:'echo blocked'}]],'plan','Change app.ts')
  assert(!plan.tools.includes('edit')&&!plan.tools.includes('shell')&&!plan.asked.length)
  for(const req of wire){

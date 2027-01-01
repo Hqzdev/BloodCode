@@ -26,10 +26,10 @@ mod store;
 #[cfg(not(target_arch = "wasm32"))]
 mod transport;
 pub mod windows;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 mod bloodcode;
 
-const PORTABLE: bool = cfg!(windows) && option_env!("OPENCODE_RUST_SERVER").is_some();
+const PORTABLE: bool = cfg!(any(windows, target_os = "macos")) && option_env!("OPENCODE_RUST_SERVER").is_some();
 const NATIVE_QUIT_INSTALL: bool = cfg!(any(target_os = "macos", windows)) && !PORTABLE;
 
 #[cfg(not(target_arch = "wasm32"))]

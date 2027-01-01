@@ -3,6 +3,7 @@
 use rune_update::machine::Target;
 use rune_update::platform::{Platform, Report, StageStep};
 use std::io::{BufRead, BufReader};
+#[cfg(windows)]
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -10,7 +11,7 @@ use std::sync::{Arc, Mutex};
 
 pub(super) fn platform() -> Option<Arc<dyn Platform>> {
     let exe = std::env::current_exe().ok()?;
-    let helper = exe.with_file_name("bloodcode-server.exe");
+    let helper = exe.with_file_name(if cfg!(windows) { "bloodcode-server.exe" } else { "bloodcode-server" });
     if !helper.is_file() {
         return None;
     }
@@ -29,10 +30,12 @@ struct Portable {
 
 impl Portable {
     fn invoke(&self, args: &[&str], report: Option<Report<'_>>) -> Result<String, String> {
-        let mut child = Command::new(&self.helper)
+        let mut cmd = Command::new(&self.helper);
+        #[cfg(windows)]
+        cmd.creation_flags(0x0800_0000);
+        let mut child = cmd
             .arg("--bloodcode-update")
             .args(args)
-            .creation_flags(0x0800_0000)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())

@@ -9,7 +9,9 @@ import { fileURLToPath } from 'node:url'
 import { shapes } from './bloodcode-round.mjs'
 
 const cwd = fileURLToPath(new URL('..', import.meta.url))
-const meta = JSON.parse(execFileSync('cargo', ['metadata','--locked','--format-version','1','--filter-platform','x86_64-pc-windows-msvc'],
+const target = process.env.CARGO_BUILD_TARGET || execFileSync('rustc',['-vV'],{encoding:'utf8'}).match(/^host: (\S+)/m)?.[1]
+if (!target) throw Error('Missing Rust host target')
+const meta = JSON.parse(execFileSync('cargo', ['metadata','--locked','--format-version','1','--filter-platform',target],
   {cwd, windowsHide:true, maxBuffer:96*1024*1024, encoding:'utf8', stdio:['ignore','pipe','inherit']}))
 const el = meta.packages.find(p => p.name === 'rune-el')
 const rev = el.source.split('#').at(-1)

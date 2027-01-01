@@ -51,7 +51,10 @@ fn parse(s: Option<String>) -> V {
         .unwrap_or_default()
 }
 fn disk(d: &str) -> String {
-    d.replace('\\', "/")
+    #[cfg(windows)]
+    return d.replace('\\', "/");
+    #[cfg(not(windows))]
+    d.to_owned()
 }
 fn native(d: &str) -> String {
     d.replace('/', std::path::MAIN_SEPARATOR_STR)
@@ -428,7 +431,12 @@ pub fn handle(a: &App, m: &str, path: &[&str], q: &Query, d: &str, v: &V) -> Res
                 if !v["agent"].is_null() {
                     team::validate(&v["agent"])?;
                 }
-                return Ok(json!({"data":create(db,events,d,v)?}));
+                effort::Effort::parse(&v["model"]["variant"])?;
+                let mut initial = v.clone();
+                if initial["agent"].is_null() {
+                    initial["agent"] = json!(team::default_agent());
+                }
+                return Ok(json!({"data":create(db,events,d,&initial)?}));
             }
             ("PATCH", ["project", pid]) => {
                 db.execute("UPDATE project SET name=COALESCE(?,name),icon_color=COALESCE(?,icon_color),icon_url=COALESCE(?,icon_url),commands=COALESCE(?,commands),worktree=COALESCE(?,worktree),time_updated=? WHERE id=?",
@@ -519,6 +527,7 @@ pub fn handle(a: &App, m: &str, path: &[&str], q: &Query, d: &str, v: &V) -> Res
                 emit("session.viewed", json!({"idle":idle}))?;
             }
             ("POST", ["model"]) => {
+                effort::Effort::parse(&v["model"]["variant"])?;
                 ensure!(
                     v["model"]["id"].is_string() && v["model"]["providerID"].is_string(),
                     "Invalid model"

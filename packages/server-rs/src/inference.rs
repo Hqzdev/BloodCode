@@ -12,7 +12,7 @@ pub(crate) struct Entry {
     pub(crate) text_only: bool,
     pub(crate) model: String,
     pub(crate) window: usize,
-    provider: String,
+    pub(crate) provider: String,
     name: String,
     pub(crate) base: Option<String>,
     key: Option<String>,
@@ -122,12 +122,12 @@ impl Catalog {
     }
     pub fn list(&self, k: &str) -> V {
         match k{
-            "agent"=>team::profiles(self.entries.iter().any(harness::active)),
+            "agent"=>team::profiles(),
             "provider"=>{
                 let mut seen=std::collections::HashSet::new();
                 V::Array(self.entries.iter().filter(|e|seen.insert(&e.provider)).map(|e|json!({"id":e.provider,"name":e.provider,"activation":"enabled","package":if e.base.is_some(){"@ai-sdk/openai-compatible".to_owned()}else{format!("@ai-sdk/{}",e.provider)}})).collect())
             }
-            _=>V::Array(self.entries.iter().map(|e|json!({"id":e.model,"providerID":e.provider,"modelID":e.model,"name":e.name,"capabilities":{"tools":!e.text_only,"input":["text"],"output":["text"]},"time":{"released":0},"variants":[],"cost":[],"status":"active","enabled":true,"limit":{"context":if e.window>0{e.window}else{32768},"output":4096}})).collect())
+            _=>V::Array(self.entries.iter().map(|e|json!({"id":e.model,"providerID":e.provider,"modelID":e.model,"name":e.name,"capabilities":{"tools":!e.text_only,"input":["text"],"output":["text"]},"time":{"released":0},"variants":effort::LEVELS.map(|id|json!({"id":id})),"experimental":{"defaultVariant":"medium"},"cost":[],"status":"active","enabled":true,"limit":{"context":if e.window>0{e.window}else{32768},"output":4096}})).collect())
         }
     }
     pub(crate) fn select(&self, model: &V) -> Result<&Entry> {
@@ -153,11 +153,23 @@ pub(crate) struct Turn {
     pub(crate) d: String,
     pub(crate) mid: String,
     pub(crate) agent: String,
+    pub(crate) delegated: bool,
+    pub(crate) access: tools::Access,
     pub(crate) model: V,
     pub(crate) messages: Vec<Message>,
     pub(crate) started: i64,
 }
+// Background actions, replay and retry never inherit a live desktop grant.
 pub fn enqueue(a: &Shared, rt: &tokio::runtime::Handle, sid: &str, v: &V) -> Result<V> {
+    submit(a, rt, sid, v, tools::Access::Legacy)
+}
+pub fn submit(
+    a: &Shared,
+    rt: &tokio::runtime::Handle,
+    sid: &str,
+    v: &V,
+    access: tools::Access,
+) -> Result<V> {
     for k in ["files", "agents", "skills"] {
         ensure!(
             v[k].as_array().is_none_or(Vec::is_empty),
@@ -168,7 +180,11 @@ pub fn enqueue(a: &Shared, rt: &tokio::runtime::Handle, sid: &str, v: &V) -> Res
     ensure!(!text.trim().is_empty(), "Empty prompt");
     let mut jobs = a.jobs.lock().unwrap();
     if jobs.contains_key(sid) && v["delivery"] == "queue" {
-        return sessions::enqueue(a, sid, v);
+        let mut queued = v.clone();
+        if let Some(body) = queued.as_object_mut() {
+            body.remove("pcAccess");
+        }
+        return sessions::enqueue(a, sid, &queued);
     }
     ensure!(
         !jobs.contains_key(sid),
@@ -182,11 +198,13 @@ pub fn enqueue(a: &Shared, rt: &tokio::runtime::Handle, sid: &str, v: &V) -> Res
             .context("Missing location")?;
         let catalog = a.models.read().unwrap().clone();
         let e = catalog.select(&s["model"])?;
-        let model = json!({"id":e.model,"providerID":e.provider});
-        let agent = s["agent"].as_str().unwrap_or("build");
+        let effort = effort::Effort::for_model(&s["model"]);
+        let model = json!({"id":e.model,"providerID":e.provider,"variant":effort.id()});
+        let agent = s["agent"].as_str().unwrap_or_else(|| team::default_agent());
+        let delegated = team::delegates(agent, e, text);
         team::validate(&json!(agent))?;
         ensure!(!team::child(db, sid)?, "Delegated sessions are read-only");
-        if team::enabled(agent) {
+        if delegated {
             team::local(e)?;
         }
         let started = now();
@@ -262,7 +280,7 @@ pub fn enqueue(a: &Shared, rt: &tokio::runtime::Handle, sid: &str, v: &V) -> Res
             "DELETE FROM session_inbox WHERE session_id=? AND id=?",
             params![sid, user],
         )?;
-        if team::enabled(agent) {
+        if delegated {
             team::begin(db, sid, &mid, d, agent, &model, text, v)?;
         }
         Ok((
@@ -272,6 +290,8 @@ pub fn enqueue(a: &Shared, rt: &tokio::runtime::Handle, sid: &str, v: &V) -> Res
                 d: d.to_owned(),
                 mid,
                 agent: agent.into(),
+                delegated,
+                access,
                 model,
                 messages,
                 started,
@@ -291,13 +311,13 @@ pub fn enqueue(a: &Shared, rt: &tokio::runtime::Handle, sid: &str, v: &V) -> Res
         let mut out=Output::default();
         let result=tokio::select!{
             _=token.cancelled()=>Err(anyhow::anyhow!("Interrupted")),
-            r=tokio::time::timeout(Duration::from_secs(if team::enabled(&turn.agent){1800}else{300}),async {
-                if team::enabled(&turn.agent){team::run(&app,&turn,&mut out,&token).await}else{generate(&app,&turn,&mut out).await}
+            r=tokio::time::timeout(Duration::from_secs(if turn.delegated{1800}else{300}),async {
+                if turn.delegated{team::run(&app,&turn,&mut out,&token).await}else{generate(&app,&turn,&mut out).await}
             })=>r.unwrap_or_else(|_|Err(anyhow::anyhow!("Provider timeout")))
         };
         let _=tokio::task::spawn_blocking(move||{
             let sid=&turn.sid;
-            if team::enabled(&turn.agent) { if let Err(e)=team::settle(&app,&turn,&mut out,result.as_ref().err(),token.is_cancelled()){eprintln!("Team finalization failed: {e}");} }
+            if turn.delegated { if let Err(e)=team::settle(&app,&turn,&mut out,result.as_ref().err(),token.is_cancelled()){eprintln!("Team finalization failed: {e}");} }
             let mut jobs=app.jobs.lock().unwrap();
             if let Err(e)=finish(&app,&turn,&out,result.err(),token.is_cancelled()){eprintln!("Could not save answer: {e}")}
             jobs.remove(sid);
@@ -338,6 +358,8 @@ async fn generate(a: &Shared, t: &Turn, out: &mut Output) -> Result<()> {
         let mut calls = vec![];
         let client = catalog.client.get_or_init(Client::default_http);
         let mut request = TextRequest::messages(model.clone(), messages.clone());
+        let effort = effort::Effort::for_model(&t.model);
+        effort.configure(&mut request, e, harness::deep(t), 4096);
         let mut permit = None;
         if let Some(g) = &mut guide {
             harness::phase(a, t, "context");
@@ -345,7 +367,6 @@ async fn generate(a: &Shared, t: &Turn, out: &mut Output) -> Result<()> {
             for d in g.tools.definitions() {
                 request = request.tool(d)
             }
-            harness::request_options(&mut request, e, harness::deep(t), 4096);
             let count = harness::context::pack(e, client, &mut request).await?;
             g.ledger.counts.push(
                 json!({"estimated":count.input,"tokenizer":count.exact,"trimmed":count.removed}),
@@ -369,6 +390,7 @@ async fn generate(a: &Shared, t: &Turn, out: &mut Output) -> Result<()> {
             if plan {
                 instructions.push_str(" Give a concise implementation plan. Do not modify files.");
             }
+            instructions.push_str(effort.guidance());
             request = request.system(instructions);
         }
         let previous = out.text.len();
@@ -467,7 +489,7 @@ async fn generate(a: &Shared, t: &Turn, out: &mut Output) -> Result<()> {
                     }
                 })
             } else {
-                tools::run(a, &t.sid, &t.mid, &t.d, &call, plan, None).await
+                tools::run(a, t, &call, plan, None).await
             };
             let (state, reply, kind) = match result {
                 Ok(text) => (
@@ -530,7 +552,7 @@ pub(crate) fn finish(
         "content":content,"cost":0,"tokens":usage,"finish":if error.is_none(){"stop"}else{"error"},"error":error}),
     );
     transaction(a, |db, events| {
-        if team::enabled(&t.agent) {
+        if t.delegated {
             db.execute("DELETE FROM session_message WHERE id=? AND session_id=? AND json_extract(data,'$.provisional')=1",params![t.mid,t.sid])?;
         }
         storage::insert(db, &t.sid, &msg)?;

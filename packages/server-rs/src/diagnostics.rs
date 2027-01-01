@@ -1,4 +1,5 @@
 use super::*;
+#[cfg(windows)]
 use windows_sys::Win32::System::{
     ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX},
     Threading::GetCurrentProcess,
@@ -19,23 +20,48 @@ pub fn handle(a: &App, m: &str, p: &[&str], d: &str) -> Result<V> {
             Ok(V::Null)
         }
         ("POST", ["heap-dump"]) => {
-            let mut counters = PROCESS_MEMORY_COUNTERS_EX::default();
-            let size = std::mem::size_of_val(&counters) as u32;
-            // The API accepts the extended struct cast to its documented base, with its full size.
-            let ok = unsafe {
-                K32GetProcessMemoryInfo(
-                    GetCurrentProcess(),
-                    std::ptr::from_mut(&mut counters).cast(),
-                    size,
+            #[cfg(windows)]
+            let (memory, peak, note) = {
+                let mut counters = PROCESS_MEMORY_COUNTERS_EX::default();
+                let size = std::mem::size_of_val(&counters) as u32;
+                // The API accepts the extended struct cast to its documented base, with its full size.
+                let ok = unsafe {
+                    K32GetProcessMemoryInfo(
+                        GetCurrentProcess(),
+                        std::ptr::from_mut(&mut counters).cast(),
+                        size,
+                    )
+                };
+                ensure!(ok != 0, "Process counters unavailable");
+
+                let memory = json!({"rss":counters.WorkingSetSize,"heapTotal":counters.PrivateUsage,"heapUsed":0,"external":0,"arrayBuffers":0});
+                (
+                    memory,
+                    counters.PeakWorkingSetSize,
+                    "Windows process counters. heapTotal is private commit.",
                 )
             };
-            ensure!(ok != 0, "Process counters unavailable");
+            #[cfg(target_os = "macos")]
+            let (memory, peak, note) = {
+                let mut info = std::mem::MaybeUninit::<libc::rusage>::zeroed();
+                // SAFETY: getrusage writes the full native record on success.
+                ensure!(
+                    unsafe { libc::getrusage(libc::RUSAGE_SELF, info.as_mut_ptr()) } == 0,
+                    "Process counters unavailable"
+                );
+                let peak = unsafe { info.assume_init() }.ru_maxrss;
+                let ps = std::process::Command::new("/bin/ps")
+                    .args(["-o", "rss=", "-p", &std::process::id().to_string()])
+                    .output()?;
+                ensure!(ps.status.success(), "RSS unavailable");
+                let rss = std::str::from_utf8(&ps.stdout)?.trim().parse::<u64>()? * 1024;
+                (json!({"rss":rss}), peak, "Darwin RSS and peak RSS in bytes")
+            };
             let path = a
                 .root
                 .join("cache/tmp")
                 .join(format!("{}.json", id("memory")));
-            let memory = json!({"rss":counters.WorkingSetSize,"heapTotal":counters.PrivateUsage,"heapUsed":0,"external":0,"arrayBuffers":0});
-            let report = json!({"pid":std::process::id(),"time":now(),"memory":memory,"peakWorkingSet":counters.PeakWorkingSetSize,"jobs":a.jobs.lock().unwrap().len(),"note":"Windows process counters. heapTotal is private commit. V8-specific counters unavailable."});
+            let report = json!({"pid":std::process::id(),"time":now(),"memory":memory,"peakWorkingSet":peak,"jobs":a.jobs.lock().unwrap().len(),"note":note});
             fs::write(&path, serde_json::to_vec_pretty(&report)?)?;
             Ok(json!({"path":path,"pid":std::process::id(),"memory":memory}))
         }

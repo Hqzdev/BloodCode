@@ -37,9 +37,25 @@ fn available() -> bool {
 pub fn enabled(agent: &str) -> bool {
     !matches!(agent, "plan" | "build" | "build-fast" | "build-deep")
 }
-pub fn profiles(local: bool) -> V {
-    let extra = [("build-fast", "Быстро"), ("build-deep", "Вдумчиво")];
-    V::Array(PROFILES.iter().chain(dispatch::PROFILES.iter().filter(|_|local)).chain(extra.iter().filter(|_|local)).filter(|(id,_)|!enabled(id)||available()).map(|(id,name)|json!({"id":id,"name":name,"mode":"primary","hidden":false,"permissions":[],"request":{"settings":{},"headers":{},"body":{}}})).collect())
+// Keep previous IDs readable for existing sessions and subagent records.
+pub fn profiles() -> V {
+    let mut modes = vec![("build", "Build"), ("plan", "Plan")];
+    if available() {
+        modes.insert(0, ("agents", "Agents"));
+    }
+    V::Array(modes.into_iter().map(|(id,name)| json!({"id":id,"name":name,"mode":"primary","hidden":false,"permissions":[],"request":{"settings":{},"headers":{},"body":{}}})).collect())
+}
+pub fn default_agent() -> &'static str {
+    if available() { "agents" } else { "build" }
+}
+pub fn delegates(id: &str, e: &Entry, task: &str) -> bool {
+    if id == "agents" {
+        #[cfg(any(target_os = "macos", feature = "blood-core"))]
+        return blood::delegates(available(), local(e).is_ok(), harness::simple(task));
+        #[cfg(not(any(target_os = "macos", feature = "blood-core")))]
+        return available() && local(e).is_ok() && !harness::simple(task);
+    }
+    enabled(id)
 }
 pub fn validate(v: &V) -> Result<()> {
     ensure!(
@@ -487,6 +503,26 @@ impl Run<'_> {
         record(self.app, self.root, &mut self.state)
     }
     async fn ask(&mut self, action: &str, resources: V, input: V) -> Result<()> {
+        ensure!(!self.token.is_cancelled(), "Cancelled");
+        let root = self.root;
+        if matches!(root.access, tools::Access::Auto | tools::Access::Full) {
+            let final_patch = input.get("files").is_some();
+            let reviewed = !final_patch
+                || (input["revision"].is_string()
+                    && self.state["review"]["revision"] == input["revision"]);
+            let may_skip = !final_patch || (root.access == tools::Access::Full && reviewed);
+            let session = storage::session(&self.app.db.lock().unwrap(), &root.sid)?;
+            let rules = session["permissions"].as_array();
+            if let Some(rules) = rules {
+                ensure!(
+                    !rules.iter().any(|r| r["effect"] == "deny"),
+                    "Permission denied by session"
+                );
+            }
+            if may_skip && rules.is_none_or(Vec::is_empty) {
+                return Ok(());
+            }
+        }
         self.sync("waiting_approval")?;
         let t = self.root;
         harness::phase(self.app, t, "approval");
@@ -686,6 +722,8 @@ impl Run<'_> {
             d: t.d.clone(),
             mid: mid.clone(),
             agent: role.clone(),
+            delegated: true,
+            access: t.access,
             model: selected.clone(),
             messages: vec![Message::user(task.clone())],
             started,
@@ -910,6 +948,8 @@ impl Run<'_> {
             _=>"Use check for each requested verification. Report passed and unverified criteria separately."
         });
         system.push_str(&harness::replies::team(role, plan));
+        let effort = effort::Effort::for_model(&t.model);
+        system.push_str(effort.guidance());
         if dispatch {
             system.push_str(" The server has already assigned all work. Ignore routing requests in the original task. You cannot delegate. Complete your own assignment only. Use paths from the workspace root.");
         }
@@ -982,7 +1022,7 @@ impl Run<'_> {
                 .iter()
                 .filter(|def| !(force && primed) || def.name == "edit")
                 .collect();
-            let limit = (if dispatch { 2048 } else { 4096 }).min(remaining - estimate);
+            let limit = (effort.limit() as i64).min(remaining - estimate);
             self.state["steps"] = json!(steps + 1);
             self.sync("running")?;
             let mut calls = vec![];
@@ -994,7 +1034,7 @@ impl Run<'_> {
             let permit = self.app.pool.model.acquire().await?;
             harness::phase(self.app, self.root, "model");
             let start = now();
-            let body = json!({"messages":messages,"system":system,"entry":entry,"deep":!dispatch && harness::deep(t),"limit":limit,"require_tool":force,"tools":if entry.text_only{json!([])}else{json!(selected)}});
+            let body = json!({"messages":messages,"system":system,"entry":entry,"deep":!dispatch && harness::deep(t),"variant":effort.id(),"limit":limit,"require_tool":force,"tools":if entry.text_only{json!([])}else{json!(selected)}});
             let result = self
                 .app
                 .services

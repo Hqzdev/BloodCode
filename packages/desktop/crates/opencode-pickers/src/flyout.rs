@@ -64,9 +64,10 @@ fn active_option_key_in(pk: &Pickers) -> Option<Cow<'static, str>> {
     let flyout = pk.hover.flyout_model().filter(|_| pk.open() == Some(Kind::Model))?;
     let i = pk.hover.option()?;
     let model = pk.catalog.models.find_first_key(flyout)?;
-    Some(match i {
-        0 => Cow::Borrowed("effort-default"),
-        i => model.variants.get(i - 1).map_or_else(|| Cow::Borrowed("effort-favorite"), |v| Cow::Owned(["effort-", v.as_str()].concat())),
+    let first = usize::from(crate::view::reasoning::show_default(&model.variants));
+    Some(match i.checked_sub(first) {
+        None => Cow::Borrowed("effort-default"),
+        Some(i) => model.variants.get(i).map_or_else(|| Cow::Borrowed("effort-favorite"), |v| Cow::Owned(["effort-", v.as_str()].concat())),
     })
 }
 
@@ -208,7 +209,8 @@ fn build_flyout(s: &dyn flyout_ops::FlyoutOps, p: &Pal, inputs: FlyoutInputs<'_>
     let mut flyout_w = W;
     let flyout_key: Rc<str> = Rc::from(flyout);
     // A model without efforts still lists Default, its only option.
-    for effort in std::iter::once(String::new()).chain(model.variants.iter().filter(|v| !is_default_effort(v)).cloned()) {
+    let default_item = crate::view::reasoning::show_default(&model.variants).then(String::new);
+    for effort in default_item.into_iter().chain(model.variants.iter().filter(|v| !is_default_effort(v)).cloned()) {
         let default = is_default_effort(&effort);
         let label = if default { Cow::Borrowed(opencode_i18n::t!("common.default")) } else { Cow::Owned(effort_label(&effort)) };
         flyout_w = flyout_w.max(row_chrome + measure(&label, UI) + pop::SLOT);

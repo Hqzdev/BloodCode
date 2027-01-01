@@ -19,15 +19,6 @@ pub fn phase(a: &App, t: &Turn, stage: &str) {
         json!({"sessionID":t.sid,"assistantMessageID":t.mid,"phase":stage}),
     )
 }
-pub fn request_options(req: &mut TextRequest, e: &Entry, deep: bool, limit: u64) {
-    if !active(e) {
-        return;
-    }
-    req.max_tokens = Some(limit.min(4096));
-    if e.model.to_lowercase().contains("qwen") {
-        req.http.body = Some(json!({"chat_template_kwargs":{"enable_thinking":deep}}));
-    }
-}
 fn contains(s: &str, words: &[&str]) -> bool {
     words.iter().any(|w| s.contains(w))
 }
@@ -108,7 +99,7 @@ pub fn deep(t: &Turn) -> bool {
         }
     }
 }
-fn simple(task: &str) -> bool {
+pub fn simple(task: &str) -> bool {
     let q = task.trim().to_lowercase();
     q.len() < 450
         && !contains(
@@ -211,6 +202,9 @@ impl Guide {
             system.push_str(" Read existing files before editing. Use edit with unique exact text. Preserve unrelated lines. Use write for new files. When the server confirms disk verification do not repeat the read. Use shell for explicitly requested commands.");
         }
         system.push_str(&replies::chat(direct, plan, &t.task));
+        if !direct {
+            system.push_str(effort::Effort::for_model(&t.model).guidance());
+        }
         Self {
             plan,
             system,
@@ -257,16 +251,7 @@ impl Guide {
                 "Only the explicitly requested single command is permitted"
             );
         }
-        tools::run(
-            a,
-            &t.sid,
-            &t.mid,
-            &t.d,
-            c,
-            self.plan && !diagnostic,
-            Some(&mut self.ledger),
-        )
-        .await
+        tools::run(a, t, c, self.plan && !diagnostic, Some(&mut self.ledger)).await
     }
     pub async fn prepare(
         &mut self,

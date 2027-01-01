@@ -1,4 +1,4 @@
-// Node 24+, Windows x64. Run with three local executables and an empty results directory.
+// Node 24+, Windows x64 or Apple Silicon. Use - to omit the middle executable and an empty results directory.
 import {DatabaseSync} from 'node:sqlite'
 import {execFileSync} from 'node:child_process'
 import fs from 'node:fs'
@@ -45,8 +45,8 @@ function seed(c){
   db.exec('COMMIT; PRAGMA wal_checkpoint(TRUNCATE)')
   db.close()
 }
-const variants=Object.entries({stable,dev,rust}).map(([name,exe])=>({name,exe:path.resolve(exe)}))
-const rotate=i=>variants.slice(i%3).concat(variants.slice(0,i%3))
+const variants=Object.entries(dev==='-'?{OpenCode:stable,BloodCode:rust}:{stable,dev,rust}).map(([name,exe])=>({name,exe:path.resolve(exe)}))
+const rotate=i=>variants.slice(i%variants.length).concat(variants.slice(0,i%variants.length))
 const log=path.join(root,'samples.csv')
 fs.writeFileSync(log,'variant,metric,trial,value\n')
 const rows=[]
@@ -56,6 +56,16 @@ function record(v,m,i,x){
 }
 function stats(list){
   const ids=list.map(v=>v.s.pid).join(',')
+  if(process.platform==='darwin'){
+    const rows=execFileSync('/bin/ps',['-p',ids,'-o','pid=,rss=,time='],{encoding:'utf8'}).trim().split('\n')
+    const processes=rows.map(line=>{
+      const [pid,rss,duration]=line.trim().split(/\s+/)
+      const seconds=duration.split(':').reduce((a,b)=>a*60+Number(b),0)
+      assert(Number.isFinite(seconds)&&Number(rss)>0)
+      return {pid:Number(pid),rss:Number(rss)*1024,cpu:seconds*1000}
+    })
+    return list.map(v=>processes.find(x=>x.pid===v.s.pid))
+  }
   const script='Get-Process -Id '+ids+' | ForEach-Object { [pscustomobject]@{pid=$_.Id;rss=$_.WorkingSet64;peak=$_.PeakWorkingSet64;privateBytes=$_.PrivateMemorySize64;cpu=$_.TotalProcessorTime.TotalMilliseconds} } | ConvertTo-Json -Compress'
   const processes=JSON.parse(execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',script],{windowsHide:true,encoding:'utf8'}))
   return list.map(v=>processes.find(x=>x.pid===v.s.pid))
@@ -104,7 +114,7 @@ try{
   for(let i=0;i<rounds;i++)for(const job of jobs)for(const v of rotate(i))await request(v,job,i)
   const after=stats(variants)
   for(const [k,v] of variants.entries()){
-    for(const metric of ['rss','peak','privateBytes'])record(v,metric+'MiB',0,after[k][metric]/1048576)
+    for(const metric of ['rss','peak','privateBytes'])if(after[k][metric]!=null)record(v,metric+'MiB',0,after[k][metric]/1048576)
     record(v,'readCpuMs',0,after[k].cpu-initial[k].cpu)
   }
   for(let i=-1;i<rounds;i++){
@@ -120,7 +130,7 @@ try{
   }
   const last=stats(variants)
   variants.forEach((v,k)=>{
-    record(v,'totalPeakMiB',0,last[k].peak/1048576)
+    if(last[k].peak!=null)record(v,'totalPeakMiB',0,last[k].peak/1048576)
     record(v,'chatCpuMs',0,last[k].cpu-after[k].cpu)
   })
 }finally{

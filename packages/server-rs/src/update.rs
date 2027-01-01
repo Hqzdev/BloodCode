@@ -1,15 +1,21 @@
-//! Signed, portable Windows releases. Invoked by Rune in a short-lived child.
+//! Signed, portable releases. Invoked by Rune in a short-lived child.
 //! No updater HTTP endpoint, shell commands, remote paths or executable scripts.
 use super::*;
 use reqwest::blocking::Client;
 use ring::signature::{RSA_PKCS1_2048_8192_SHA256, UnparsedPublicKey};
 use sha2::{Digest, Sha256};
+#[cfg(windows)]
+use std::os::windows::{
+    ffi::OsStringExt, fs::OpenOptionsExt, io::AsRawHandle, process::CommandExt,
+};
 use std::{
-    fs::{File, OpenOptions},
+    fs::File,
     io::{self, BufRead, BufReader, Read, Seek},
-    os::windows::{ffi::OsStringExt, fs::OpenOptionsExt, io::AsRawHandle, process::CommandExt},
     process::{Command, Stdio},
 };
+#[cfg(windows)]
+use std::fs::OpenOptions;
+#[cfg(windows)]
 use windows_sys::Win32::{
     Foundation::{CloseHandle, HANDLE, HANDLE_FLAG_INHERIT, SetHandleInformation, WAIT_OBJECT_0},
     System::Threading::{
@@ -21,9 +27,25 @@ use windows_sys::Win32::{
 const CURRENT: &str = env!("CARGO_PKG_VERSION");
 const LATEST: &str = "https://api.github.com/repos/Hqzdev/BloodCode/releases/latest";
 const DOWNLOAD: &str = "https://github.com/Hqzdev/BloodCode/releases/download";
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(target_os = "macos")]
+use macos::Process;
+#[cfg(target_os = "macos")]
+pub use macos::run;
+#[cfg(target_os = "macos")]
+const SERVER: &str = "bloodcode-server";
+#[cfg(target_os = "macos")]
+const TARGET: &str = "macOS-arm64";
+#[cfg(windows)]
+const TARGET: &str = "Windows-x64";
+#[cfg(windows)]
 const SERVER: &str = "bloodcode-server.exe";
+#[cfg(windows)]
 const DESKTOP: &str = "BloodCode.exe";
+#[cfg(windows)]
 const STAMP: &str = "bloodcode-server.version";
+#[cfg(windows)]
 const FILES: &str = include_str!("../scripts/windows-files.txt");
 
 fn version(s: &str) -> Result<[u32; 3]> {
@@ -61,7 +83,7 @@ impl Manifest {
             "Invalid update metadata"
         );
         let msg = format!(
-            "BloodCode-Windows-x64\n{}\n{}\n{}\n",
+            "BloodCode-{TARGET}\n{}\n{}\n{}\n",
             m.version, m.size, m.sha256
         );
         UnparsedPublicKey::new(
@@ -97,7 +119,7 @@ impl Manifest {
         let v = &self.version;
         let mut response = github(900)?
             .get(format!(
-                "{DOWNLOAD}/v{v}-native/BloodCode-{v}-native-Windows-x64.zip"
+                "{DOWNLOAD}/v{v}-native/BloodCode-{v}-native-{TARGET}.zip"
             ))
             .send()?
             .error_for_status()?
@@ -125,6 +147,7 @@ impl Manifest {
         tmp.persist(path)?;
         Ok(())
     }
+    #[cfg(windows)]
     fn extract(&self, cache: &Path, dest: &Path) -> Result<()> {
         // Keep the verified handle open without write/delete sharing through extraction.
         let mut file = OpenOptions::new()
@@ -191,7 +214,19 @@ fn check(cache: &Path) -> Result<String> {
     if version(v)? <= version(CURRENT)? {
         return Ok("current".into());
     }
-    let url = format!("{DOWNLOAD}/v{v}-native/BloodCode-update.json");
+    let name = if cfg!(windows) {
+        "BloodCode-update.json"
+    } else {
+        "BloodCode-macOS-arm64-update.json"
+    };
+    if cfg!(target_os = "macos")
+        && !release["assets"]
+            .as_array()
+            .is_some_and(|items| items.iter().any(|item| item["name"] == name))
+    {
+        return Ok("current".into());
+    }
+    let url = format!("{DOWNLOAD}/v{v}-native/{name}");
     let bytes = bounded(client.get(url).send()?.error_for_status()?, 65536)?;
     Manifest::parse(&bytes, v)?;
     let mut tmp = tempfile::NamedTempFile::new_in(cache)?;
@@ -200,7 +235,9 @@ fn check(cache: &Path) -> Result<String> {
     Ok(format!("update {v}"))
 }
 
+#[cfg(windows)]
 struct Process(HANDLE);
+#[cfg(windows)]
 impl Process {
     fn open(pid: u32, expected: &Path) -> Result<Self> {
         // SAFETY: query-only handle owned by Process. No termination rights.
@@ -236,6 +273,7 @@ impl Process {
         Ok(())
     }
 }
+#[cfg(windows)]
 impl Drop for Process {
     fn drop(&mut self) {
         // SAFETY: close the sole owned handle.
@@ -291,6 +329,7 @@ fn service(root: &Path, stop: bool) -> Result<()> {
     Ok(())
 }
 
+#[cfg(windows)]
 fn command(path: &Path) -> Command {
     let mut c = Command::new(path);
     c.creation_flags(0x0800_0000)
@@ -300,6 +339,7 @@ fn command(path: &Path) -> Command {
     c
 }
 
+#[cfg(windows)]
 fn handoff(root: &Path, v: &str, pid: &str) -> Result<()> {
     let dir = tempfile::Builder::new()
         .prefix(".bloodcode-update-")
@@ -330,6 +370,7 @@ fn handoff(root: &Path, v: &str, pid: &str) -> Result<()> {
     Ok(())
 }
 
+#[cfg(windows)]
 fn launch(root: &Path) -> Result<()> {
     command(&root.join(DESKTOP))
         .current_dir(root)
@@ -338,6 +379,7 @@ fn launch(root: &Path) -> Result<()> {
     Ok(())
 }
 
+#[cfg(windows)]
 fn swap(root: &Path, fresh: &Path, backup: &Path) -> Result<()> {
     let mut saved = Vec::new();
     let mut installed = Vec::new();
@@ -371,6 +413,7 @@ fn swap(root: &Path, fresh: &Path, backup: &Path) -> Result<()> {
     Ok(())
 }
 
+#[cfg(windows)]
 fn apply(dir: &Path, m: &Manifest, cache: &Path, pid: u32) -> Result<()> {
     ensure!(
         dir.file_name()
@@ -453,6 +496,7 @@ fn apply(dir: &Path, m: &Manifest, cache: &Path, pid: u32) -> Result<()> {
     Ok(())
 }
 
+#[cfg(windows)]
 fn cleanup(root: &Path, cache: &Path) {
     if let Ok(name) = fs::read_to_string(cache.join("installer"))
         && let Some(id) = name.strip_prefix(".bloodcode-update-")
@@ -467,6 +511,7 @@ fn cleanup(root: &Path, cache: &Path) {
     }
 }
 
+#[cfg(windows)]
 pub fn run(args: &[String]) -> Result<()> {
     // Redirection alone still lets Windows inherit copies of the parent's pipes.
     // Rune reads to EOF before quitting, while the installer waits for Rune to quit.
@@ -560,6 +605,7 @@ mod tests {
         assert!(m.verify(&mut file).is_err());
         Ok(())
     }
+    #[cfg(windows)]
     #[test]
     fn failed_swap_restores_originals_and_preserves_extras() -> Result<()> {
         let app = tempfile::tempdir()?;

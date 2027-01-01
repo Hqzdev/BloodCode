@@ -104,7 +104,7 @@ try{
   fs.writeFileSync(path.join(ctx.root,'outside.txt'),'restricted')
   fs.symlinkSync(ctx.root,path.join(d,'via'),'junction')
   await boot()
-  assert.equal((await s.call('/api/agent')).data.length,9)
+  assert.deepEqual((await s.call('/api/agent')).data.map(a=>a.id),['agents','build','plan'])
   await assert.rejects(create('unknown'))
   const a=await launch('plan-team','delegate')
   const answers=[]
@@ -244,7 +244,7 @@ try{
   await assert.rejects(s.call(patch.api+'/patch'+loc))
   await s.close()
   await boot({BLOODCODE_AGENTS:'0'})
-  assert.equal((await s.call('/api/agent')).data.length,2)
+  assert.deepEqual((await s.call('/api/agent')).data.map(a=>a.id),['build','plan'])
   assert.equal((await a.get()).status,'succeeded')
   await assert.rejects(create('team'))
   await s.close()

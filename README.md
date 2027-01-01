@@ -1,9 +1,12 @@
 <p align="center"><img src="packages/desktop/apps/desktop/assets/bloodcode/app.png" width="84" alt="BloodCode icon"></p>
 <h1 align="center">BloodCode</h1>
-<p align="center">A native Windows coding assistant with a Rust server, a Rune desktop client and local LLM subagents.</p>
-<p align="center"><a href="https://github.com/Hqzdev/BloodCode/releases/download/v0.4.0-native/BloodCode-0.4.0-native-Windows-x64.zip"><strong>Download for Windows x64</strong></a> · <a href="README.ru.md">Русский</a> · <a href="docs/bloodcode/benchmarks/README.md">Benchmarks</a> · <a href="LICENSE">MIT</a></p>
 
-BloodCode is an independent rework of [OpenCode](https://github.com/anomalyco/opencode/tree/5e57df8701866727c9d7ff8ba19d0d2b962d1f28). Ask a question, inspect a project, or send a change through **AGENTS**. The server assigns the work, collects a shared diff and requests your approval before writing files.
+[macOS preview for Apple Silicon](MACOS.md) · Blood 0.0.28, Rune, integrated terminal and `bloodcode` CLI.
+
+<p align="center">A native Windows coding assistant with a Rust server, a Rune desktop client and local LLM subagents.</p>
+<p align="center"><a href="https://github.com/Hqzdev/BloodCode/releases/latest"><strong>Download for Windows x64</strong></a> · <a href="README.ru.md">Русский</a> · <a href="docs/bloodcode/benchmarks/README.md">Benchmarks</a> · <a href="LICENSE">MIT</a></p>
+
+BloodCode is an independent rework of [OpenCode](https://github.com/anomalyco/opencode/tree/5e57df8701866727c9d7ff8ba19d0d2b962d1f28). Ask a question, inspect a project, or send a change through **Agents**. The server assigns the work, collects a shared diff and asks before writing files by default.
 
 ![BloodCode desktop in dark mode, with a local model selected](docs/bloodcode/desktop.png)
 
@@ -31,9 +34,9 @@ There were 15 launches per desktop scenario and 30 timed samples per API operati
 
 ## Get started
 
-1. Download the [Windows release](https://github.com/Hqzdev/BloodCode/releases/tag/v0.4.0-native), verify its SHA-256 and extract the entire ZIP. This experimental build has no Windows Authenticode signature.
+1. Download the [Windows release](https://github.com/Hqzdev/BloodCode/releases/latest), verify its SHA-256 and extract the entire ZIP. This experimental build has no Windows Authenticode signature.
 2. Start a local OpenAI-compatible server with tool support. The included preset expects `qwen3.5-9b` at `http://127.0.0.1:11434/v1`. The archive does not include inference software or model weights.
-3. Run `Start-Team-Qwen.cmd`, open a project and click the agent name below the composer. Select **AGENTS · Разработка** to delegate coding work. For a regular chat, choose Build.
+3. Run `Start-Team-Qwen.cmd`, open a project and click the mode name below the input.
 
 ### Chat history and projects
 
@@ -51,13 +54,29 @@ From 0.3 onward, BloodCode checks for stable releases at startup and every 15 mi
 
 The client verifies the signed release metadata and the archive's SHA-256. Only packaged files are replaced. Settings and conversation history stay in your profile. [Release procedure](packages/server-rs/README.md#выпуск-обновления)
 
-### Pick a workflow
+### Modes and reasoning
 
-| Mode | What the subagents do |
+Select the mode name under the input to switch for your next message. The selected model and reasoning level stay the same.
+
+| Mode | Behavior |
 |:---|:---|
-| **AGENTS · Разработка** (development) | Locate the relevant code if needed, stage a draft, then review the combined diff. You decide whether to apply it. |
-| **AGENTS · Исследование** (research) | Trace the implementation and have a second agent check the conclusions. Read-only. |
-| **AGENTS · Проверка** (review) | Examine callers and tests, then look for concrete defects and missing cases. Read-only. |
+| **Agents** | Delegates local project work to subagents. The patch is reviewed before application. |
+| **Build** | A single assistant answers questions, edits files and runs commands according to your approval setting. |
+| **Plan** | Reads the project and proposes steps without editing files. |
+
+Click the lightning bolt and move the slider to **Light**, **Medium** (default), **High**, **Very High** or **Ultra**. Click the model name below the level to change models. Subagents inherit the selection.
+
+The level changes task instructions and sets a per-call output ceiling between 1,024 and 4,096 tokens. Context and task budgets can lower it. On compatible local Qwen models with the harness enabled, Light disables thinking, Medium selects it automatically, and High or above enables it. Native reasoning support varies by model.
+
+### PC access
+
+Click the lock beside the lightning bolt to select PC access for the current chat.
+
+- **Ask for permission** asks before file operations and commands by default.
+- **Approve for me** allows ordinary project reads and searches. Writes to disk, commands and external tools still require approval.
+- **Full access** allows available tools to run without individual prompts. In Build, commands can modify files and use the network with your Windows account permissions. Use only for trusted tasks. Plan remains read-only and subagent scope limits still apply.
+
+The choice applies to new messages in this chat and resets when the app restarts. Stop an active task before revoking its access.
 
 For a two-file change, give two existing relative paths and say **both files**. For example, `Update both files src/format.ts and src/label.ts to display empty values as an em dash.` Each implementer gets one file. A reviewer sees the joint diff. The current local scheduler runs up to three child sessions sequentially. A review is a model opinion. Run your tests separately in Build.
 
@@ -65,9 +84,9 @@ For a two-file change, give two existing relative paths and say **both files**. 
 
 The dispatcher works across **compatible local LLMs**. For a different model, edit `%LOCALAPPDATA%\BloodCode-Team-Qwen\config\bloodcode\bloodcode.json` after the first launch. Start from the [sample configuration](packages/server-rs/scripts/qwen.example.json). Set the exact model ID in both `model` and `provider.local.models`, set the provider URL and enable `"harness": true` on that model. Close the window, run `.\Stop-BloodCode.ps1 -TeamProfile` in PowerShell from the extracted folder, then restart the launcher.
 
-- AGENTS requires a loopback endpoint and an OpenAI-compatible API. Native tool calls are preferred. The optional `"tools": false` adapter requires strict JSON responses.
+- Delegation requires a loopback endpoint and an OpenAI-compatible API. Native tool calls are preferred. The optional `"tools": false` adapter requires strict JSON responses.
 - Live testing used **Qwen3.5-9B**. A simulated non-Qwen provider also passed the delegation tests. Forced tool choice on retry is Qwen-specific. Model behavior and task accuracy vary.
-- Built-in remote providers can be used in regular chat with appropriate credentials. The current team modes reject remote endpoints.
+- With remote providers and for simple questions, Agents answers directly.
 
 ## Build from source
 

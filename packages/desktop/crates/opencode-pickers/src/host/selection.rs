@@ -44,6 +44,11 @@ fn apply_ops(host: &mut dyn ops::HostOps, kind: Kind, key: &str) -> bool {
                 None => selected.effort = Effort::Inherited,
             }
         }
+        // All three native modes share the model and reasoning control.
+        Kind::Agent if crate::view::reasoning::NATIVE && !embedded => {
+            selected.agent = key.to_owned();
+            selected.effort = Effort::Chosen;
+        }
         Kind::Agent => {
             // Picking the agent already shown changes nothing (`selection-machine.ts`
             // `editSelection`).
@@ -100,6 +105,16 @@ fn apply_ops(host: &mut dyn ops::HostOps, kind: Kind, key: &str) -> bool {
             m.provider().clone_into(&mut selected.model.provider);
             let std_key = pk.standard_key(&target);
             if !embedded { pk.prefs.set_speed(&std_key, sp); }
+        }
+        Kind::Access => {
+            let Some(id) = crate::view::access::OPTIONS.into_iter().find(|id| *id == key) else { return false; };
+            if embedded { return false; }
+            if id == "ask" {
+                pk.access.remove(&session);
+            } else {
+                pk.access.insert(session, id);
+            }
+            return true;
         }
         Kind::Project => return false,
     }

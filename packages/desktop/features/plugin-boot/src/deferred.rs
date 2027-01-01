@@ -73,7 +73,7 @@ pub struct BootSliceQueue {
 /// back to the event loop, coalescing quiet record-and-sleep steps while keeping input responsive.
 #[cfg(not(target_arch = "wasm32"))]
 const LATER_TURN_BUDGET: std::time::Duration = std::time::Duration::from_micros(
-    if cfg!(windows) && option_env!("OPENCODE_RUST_SERVER").is_some() { 1250 } else { 3000 },
+    if cfg!(any(windows, target_os = "macos")) && option_env!("OPENCODE_RUST_SERVER").is_some() { 1250 } else { 3000 },
 );
 
 /// Outcome of a single deferred post-first-frame boot step in [`step_one_later`].

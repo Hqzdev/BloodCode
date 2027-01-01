@@ -395,7 +395,7 @@ fn wrap_button_face(
             Kind::Agent => Some(opencode_ui::keymap::Bind::Agent),
             Kind::Model => Some(opencode_ui::keymap::Bind::Model),
             Kind::Effort => Some(opencode_ui::keymap::Bind::Variant),
-            Kind::Speed | Kind::Project => None,
+            Kind::Speed | Kind::Access | Kind::Project => None,
         } {
             button = button.help_keys(bind.keycaps());
         }
@@ -537,6 +537,8 @@ pub fn triggers<S: PickerHost>(s: &S, p: &Pal) -> Vec<El> {
 }
 
 mod embedded;
+pub mod reasoning;
+pub mod access;
 pub use embedded::embedded;
 
 /// The speed's button when the preset menu is off and a non-standard speed is active
@@ -639,7 +641,7 @@ fn picker_menu_width(kind: Kind, items: &[Item]) -> f32 {
         // agent menu is as wide as its longest option, with 24 pt before the check.
         Kind::Agent => hug(24.0),
         // `min-width: 160px` (`packages/ui/src/navigation/menu/menu.css`), wider for a longer option.
-        Kind::Effort | Kind::Speed | Kind::Model => hug(MENU.gap).max(160.0),
+        Kind::Effort | Kind::Speed | Kind::Access | Kind::Model => hug(MENU.gap).max(160.0),
     };
     CACHE.set(Some((key, width)));
     width
@@ -780,5 +782,11 @@ fn picker_inner(s: &dyn picker_ops::PickerOps, p: &Pal) -> El {
 
 /// The open menu (agent, effort or project), above its trigger.
 pub fn picker<S: PickerHost>(s: &S, p: &Pal) -> El {
+    if reasoning::NATIVE && s.pickers().open() == Some(Kind::Access) && s.pickers().target.is_none() {
+        return access::panel(s, p);
+    }
+    if reasoning::NATIVE && s.pickers().open() == Some(Kind::Effort) && s.pickers().target.is_none() {
+        return reasoning::panel(s,p);
+    }
     picker_inner(s, p)
 }
