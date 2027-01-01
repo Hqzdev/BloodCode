@@ -1,10 +1,7 @@
 <p align="center"><img src="packages/desktop/apps/desktop/assets/bloodcode/app.png" width="84" alt="Значок BloodCode"></p>
 <h1 align="center">BloodCode</h1>
-
-[Экспериментальная версия для Mac на Apple Silicon](MACOS.md) · Blood 0.0.28, Rune, встроенный терминал и команда `bloodcode`.
-
 <p align="center">Нативный помощник программиста для Windows. Сервер на Rust, интерфейс Rune и субагенты для локальных языковых моделей.</p>
-<p align="center"><a href="https://github.com/Hqzdev/BloodCode/releases/latest"><strong>Скачать для Windows x64</strong></a> · <a href="README.md">English</a> · <a href="docs/bloodcode/benchmarks/README.md">Замеры</a> · <a href="LICENSE">MIT</a></p>
+<p align="center"><a href="https://github.com/Hqzdev/BloodCode/releases/latest"><strong>Скачать для Windows x64</strong></a> · <a href="MACOS.md">macOS · предварительная версия</a> · <a href="README.md">English</a> · <a href="docs/bloodcode/benchmarks/windows-0.5/README.md#методика">Замеры</a> · <a href="LICENSE">MIT</a></p>
 
 BloodCode — независимая переработка [OpenCode](https://github.com/anomalyco/opencode/tree/5e57df8701866727c9d7ff8ba19d0d2b962d1f28). Можно задать вопрос о проекте или поручить изменение команде **Agents**. Сервер распределит работу между субагентами, соберёт общий патч и по умолчанию запросит подтверждение перед записью.
 
@@ -19,18 +16,29 @@ BloodCode — независимая переработка [OpenCode](https://g
 
 ## Что стало быстрее
 
-На одном компьютере медианное время до появления данных в окне при запуске вместе с сервером сократилось с **373 до 115 мс**. Первый поиск среди 8 000 файлов занял **19 мс вместо 382 мс**.
+**На одном ПК с Windows x64 медиана времени у BloodCode 0.5.0 с Blood оказалась ниже, чем у OpenCode 2.7.0, во всех 16 тестах.** Первый поиск по 8 000 файлов занял **19,10 мс** против **374,48 мс**. При уже запущенном сервере содержимое окна появилось за **119,52 мс** против **123,14 мс**.
 
-| Медиана времени | OpenCode 2.7.0 | BloodCode 0.2.0-native | Ускорение |
-|:---|---:|---:|---:|
-| Данные в окне при запуске сервера | 373,35 мс | 115,08 мс | 3,24× |
-| От запуска службы до `/api/info` | 178,59 мс | 26,26 мс | 6,80× |
-| Первый поиск по 8 000 файлов | 381,66 мс | 19,23 мс | 19,85× |
-| 500 из 4 800 сессий | 9,57 мс | 4,51 мс | 2,12× |
-| 80 из 10 000 сообщений | 3,07 мс | 1,10 мс | 2,80× |
-| Данные в окне с запущенной службой | 123,10 мс | 113,89 мс | 1,08× |
+![Медианы в 16 тестах Windows. Ускорение BloodCode от 1,02 до 19,61 раза.](docs/bloodcode/benchmarks/windows-0.5/median.ru.svg)
 
-Для каждого сценария клиента выполнили 15 запусков, для каждой операции API — 30 замеров. Скорость генерации текста зависит от модели и оборудования. [Методика, сравнение с TypeScript из того же коммита и исходные данные](docs/bloodcode/benchmarks/README.md).
+В каждой строке по 15 замеров на приложение. Чем короче полоса, тем меньше времени заняла операция. Коэффициенты рассчитаны до округления. Для тестов использовали промежуточные сборки BloodCode и имитатор модели с фиксированным ответом. Скорость генерации, качество ответов и производительность на macOS здесь не измерялись.
+
+<details>
+<summary>Самый медленный прогон в каждом тесте (p95 при 15 замерах)</summary>
+
+![95-й процентиль времени по всем 16 операциям](docs/bloodcode/benchmarks/windows-0.5/p95.ru.svg)
+
+</details>
+
+<details>
+<summary>Первый запуск, время CPU и память сервера · 7 разовых измерений</summary>
+
+![Первый запуск, время CPU и четыре показателя памяти серверов BloodCode и OpenCode](docs/bloodcode/benchmarks/windows-0.5/single.ru.svg)
+
+После тестов чтения рабочий набор сервера составил **15,07 МиБ** у BloodCode и **298,60 МиБ** у OpenCode. Замеры не учитывают память интерфейса, дочерних процессов и модели. В столбце OC / BC значение OpenCode разделено на значение BloodCode.
+
+</details>
+
+[Таблицы](docs/bloodcode/benchmarks/windows-0.5/results.ru.md) · [Исходные данные и методика](docs/bloodcode/benchmarks/windows-0.5/README.md#методика) · [Архив замеров 0.2.0](docs/bloodcode/benchmarks/README.md)
 
 ## Быстрый старт
 

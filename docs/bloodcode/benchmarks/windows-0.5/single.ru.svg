@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="593" viewBox="0 0 1000 593" role="img" aria-labelledby="title">
+<title id="title">По одному замеру на сервер · OpenCode 2.7.0 и BloodCode 0.5.0 с Blood · Windows x64</title>
+<g font-family="Arial, Helvetica, sans-serif" style="font-variant-numeric:tabular-nums">
+<rect x="0" y="0" width="1000" height="593" rx="20" fill="#12151c"/>
+<rect x="28" y="27" width="6" height="27" rx="3" fill="#ff646e"/>
+<text x="49" y="50" fill="#f3f5fa" font-size="28" font-weight="700" text-anchor="start">По одному замеру на сервер</text>
+<text x="970" y="48" fill="#afbacb" font-size="18" font-weight="500" text-anchor="end">Windows x64   ·   Один прогон</text>
+<text x="29" y="91" fill="#afbacb" font-size="16" font-weight="400" text-anchor="start">Чем короче полоса, тем лучше. У каждой строки своя шкала.</text>
+<rect x="625" y="79" width="10" height="10" rx="3" fill="#a8b7cc"/>
+<text x="642" y="91" fill="#a8b7cc" font-size="17" font-weight="700" text-anchor="start">OpenCode</text>
+<rect x="754" y="79" width="10" height="10" rx="3" fill="#ff646e"/>
+<text x="771" y="91" fill="#ff646e" font-size="17" font-weight="700" text-anchor="start">BloodCode</text>
+<text x="970" y="91" fill="#afbacb" font-size="16" font-weight="600" text-anchor="end">OC / BC</text>
+<rect x="18" y="112" width="964" height="36" rx="7" fill="#202632"/>
+<text x="30" y="136" fill="#f3f5fa" font-size="17" font-weight="700" text-anchor="start">Новый профиль и время CPU   ·   мс</text>
+<text x="30" y="184" fill="#f3f5fa" font-size="18" font-weight="400" text-anchor="start">Запуск с пустой базой</text>
+<rect x="334" y="166" width="280" height="9" rx="3" fill="#2a303d"/>
+<rect x="334" y="166" width="280" height="9" rx="3" fill="#a8b7cc"/>
+<rect x="334" y="179" width="280" height="9" rx="3" fill="#2a303d"/>
+<rect x="334" y="179" width="63.765" height="9" rx="3" fill="#ff646e"/>
+<text x="734" y="184" fill="#a8b7cc" font-size="19" font-weight="500" text-anchor="end">205,16</text>
+<text x="866" y="184" fill="#ff646e" font-size="19" font-weight="700" text-anchor="end">46,72</text>
+<text x="970" y="184" fill="#f3f5fa" font-size="19" font-weight="700" text-anchor="end">4,39×</text>
+<text x="30" y="235" fill="#f3f5fa" font-size="18" font-weight="400" text-anchor="start">Время CPU при чтении</text>
+<rect x="334" y="217" width="280" height="9" rx="3" fill="#2a303d"/>
+<rect x="334" y="217" width="280" height="9" rx="3" fill="#a8b7cc"/>
+<rect x="334" y="230" width="280" height="9" rx="3" fill="#2a303d"/>
+<rect x="334" y="230" width="106.667" height="9" rx="3" fill="#ff646e"/>
+<text x="734" y="235" fill="#a8b7cc" font-size="19" font-weight="500" text-anchor="end">328,13</text>
+<text x="866" y="235" fill="#ff646e" font-size="19" font-weight="700" text-anchor="end">125,00</text>
+<text x="970" y="235" fill="#f3f5fa" font-size="19" font-weight="700" text-anchor="end">2,63×</text>
+<text x="30" y="286" fill="#f3f5fa" font-size="18" font-weight="400" text-anchor="start">Время CPU в тестах чата</text>
+<rect x="334" y="268" width="280" height="9" rx="3" fill="#2a303d"/>
+<rect x="334" y="268" width="280" height="9" rx="3" fill="#a8b7cc"/>
+<rect x="334" y="281" width="280" height="9" rx="3" fill="#2a303d"/>
+<rect x="334" y="281" width="14.907" height="9" rx="3" fill="#ff646e"/>
+<text x="734" y="286" fill="#a8b7cc" font-size="19" font-weight="500" text-anchor="end">6750,00</text>
+<text x="866" y="286" fill="#ff646e" font-size="19" font-weight="700" text-anchor="end">359,38</text>
+<text x="970" y="286" fill="#f3f5fa" font-size="19" font-weight="700" text-anchor="end">18,78×</text>
+<rect x="18" y="307" width="964" height="36" rx="7" fill="#202632"/>
+<text x="30" y="331" fill="#f3f5fa" font-size="17" font-weight="700" text-anchor="start">Память сервера   ·   МиБ</text>
+<text x="30" y="379" fill="#f3f5fa" font-size="18" font-weight="400" text-anchor="start">Рабочий набор после чтения</text>
+<rect x="334" y="361" width="280" height="9" rx="3" fill="#2a303d"/>
+<rect x="334" y="361" width="280" height="9" rx="3" fill="#a8b7cc"/>
+<rect x="334" y="374" width="280" height="9" rx="3" fill="#2a303d"/>
+<rect x="334" y="374" width="14.128" height="9" rx="3" fill="#ff646e"/>
+<text x="734" y="379" fill="#a8b7cc" font-size="19" font-weight="500" text-anchor="end">298,60</text>
+<text x="866" y="379" fill="#ff646e" font-size="19" font-weight="700" text-anchor="end">15,07</text>
+<text x="970" y="379" fill="#f3f5fa" font-size="19" font-weight="700" text-anchor="end">19,82×</text>
+<text x="30" y="430" fill="#f3f5fa" font-size="18" font-weight="400" text-anchor="start">Пик к концу тестов чтения</text>
+<rect x="334" y="412" width="280" height="9" rx="3" fill="#2a303d"/>
+<rect x="334" y="412" width="280" height="9" rx="3" fill="#a8b7cc"/>
+<rect x="334" y="425" width="280" height="9" rx="3" fill="#2a303d"/>
+<rect x="334" y="425" width="14.741" height="9" rx="3" fill="#ff646e"/>
+<text x="734" y="430" fill="#a8b7cc" font-size="19" font-weight="500" text-anchor="end">333,14</text>
+<text x="866" y="430" fill="#ff646e" font-size="19" font-weight="700" text-anchor="end">17,54</text>
+<text x="970" y="430" fill="#f3f5fa" font-size="19" font-weight="700" text-anchor="end">18,99×</text>
+<text x="30" y="481" fill="#f3f5fa" font-size="18" font-weight="400" text-anchor="start">Частная память после чтения</text>
+<rect x="334" y="463" width="280" height="9" rx="3" fill="#2a303d"/>
+<rect x="334" y="463" width="280" height="9" rx="3" fill="#a8b7cc"/>
+<rect x="334" y="476" width="280" height="9" rx="3" fill="#2a303d"/>
+<rect x="334" y="476" width="3.52" height="9" rx="1.76" fill="#ff646e"/>
+<text x="734" y="481" fill="#a8b7cc" font-size="19" font-weight="500" text-anchor="end">521,70</text>
+<text x="866" y="481" fill="#ff646e" font-size="19" font-weight="700" text-anchor="end">6,56</text>
+<text x="970" y="481" fill="#f3f5fa" font-size="19" font-weight="700" text-anchor="end">79,54×</text>
+<text x="30" y="532" fill="#f3f5fa" font-size="18" font-weight="400" text-anchor="start">Пик к концу тестов чата</text>
+<rect x="334" y="514" width="280" height="9" rx="3" fill="#2a303d"/>
+<rect x="334" y="514" width="280" height="9" rx="3" fill="#a8b7cc"/>
+<rect x="334" y="527" width="280" height="9" rx="3" fill="#2a303d"/>
+<rect x="334" y="527" width="11.515" height="9" rx="3" fill="#ff646e"/>
+<text x="734" y="532" fill="#a8b7cc" font-size="19" font-weight="500" text-anchor="end">536,78</text>
+<text x="866" y="532" fill="#ff646e" font-size="19" font-weight="700" text-anchor="end">22,07</text>
+<text x="970" y="532" fill="#f3f5fa" font-size="19" font-weight="700" text-anchor="end">24,32×</text>
+<text x="30" y="566" fill="#afbacb" font-size="15" font-weight="400" text-anchor="start">OpenCode 2.7.0 и BloodCode 0.5.0 с Blood</text>
+<text x="970" y="566" fill="#afbacb" font-size="15" font-weight="500" text-anchor="end">github.com/Hqzdev/BloodCode</text>
+</g>
+</svg>
