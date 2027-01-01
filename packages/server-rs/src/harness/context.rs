@@ -143,7 +143,7 @@ fn remove_history(messages: &mut Vec<Message>) -> bool {
     false
 }
 pub async fn pack(e: &Entry, client: &Client, req: &mut TextRequest) -> Result<Count> {
-    let window = e.window;
+    let window = e.limit();
     let reserve = 4096.min(window / 3 + 1024);
     let mut removed = 0;
     loop {

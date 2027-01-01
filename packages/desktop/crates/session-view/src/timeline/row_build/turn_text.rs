@@ -94,19 +94,7 @@ impl RowSpec {
         let md_el = if facts.trim > 0.0 { md_el.mb(-facts.trim) } else { md_el };
         let landing = s.working_state().settling_owner_for(&t.session, &self.key, message, part)
             .or_else(|| streaming.then(|| s.row_owner(&t.session, &self.key, message, part)).flatten());
-        // Paint within the timeline gutters without changing Markdown widths, wrap points,
-        // virtual row measurements or the hit areas of selectable text and code controls.
-        let empty = shown_body.trim().is_empty();
-        let mut body_el = col().w_full().pt(if empty { 0.0 } else { pt });
-        if !empty && !p.forced {
-            let surface = rune::el().key("reply-surface")
-                .pin(Some(-10.0), Some(pt - 6.0), Some(-10.0), Some(-6.0))
-                .radius(opencode_ui::bloodcode::MESSAGE)
-                .fill(p.text.alpha(if p.dark { 0.036 } else { 0.032 }))
-                .inert().a11y_hidden();
-            body_el = body_el.child(surface);
-        }
-        let body_el = body_el.child(md_el);
+        let body_el = col().w_full().pt(if shown_body.trim().is_empty() { 0.0 } else { pt }).child(md_el);
         let row = s
             .wrap_text(self, WrapTextArgs { max_w, pl, streaming, landing, el: body_el })
             .frame_motion(crate::style::INSTANT);

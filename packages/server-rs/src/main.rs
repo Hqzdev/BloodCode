@@ -258,6 +258,17 @@ async fn route(
         }
     };
     let segments: Vec<_> = p.trim_start_matches('/').split('/').collect();
+    if method == Method::GET
+        && matches!(
+            segments.as_slice(),
+            ["api", "model"]
+                | ["api", "model", "default"]
+                | ["api", "experimental", "session", _, "context", "usage"]
+        )
+    {
+        let catalog = a.models.read().unwrap().clone();
+        catalog.refresh().await;
+    }
     if method == Method::POST {
         if let ["api", "session", sid, "permission"] = segments.as_slice() {
             return match tools::ask(&a, sid, value).await {

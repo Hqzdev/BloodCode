@@ -6,7 +6,7 @@ pub fn folder(a: &App) -> PathBuf {
 pub fn settings(a: &App) -> Result<V> {
     config(config_file(&a.root))
 }
-fn entries(a: &App, d: &str, k: &str) -> Result<Vec<V>> {
+pub(crate) fn entries(a: &App, d: &str, k: &str) -> Result<Vec<V>> {
     let mut rows = std::collections::BTreeMap::new();
     if k == "command"
         && let Some(cmds) = settings(a)?["command"].as_object()
@@ -138,7 +138,7 @@ pub fn skill_file(a: &App, d: &str, k: &str, p: &[&str]) -> Result<Response> {
             .as_ref(),
     ))
 }
-fn plugins(a: &App) -> Result<Vec<V>> {
+pub(crate) fn plugins(a: &App) -> Result<Vec<V>> {
     let mut out = vec![];
     let root = folder(a).join("plugins");
     if root.is_dir() {
@@ -167,7 +167,7 @@ fn plugins(a: &App) -> Result<Vec<V>> {
     }
     Ok(out)
 }
-fn plugin(a: &App, name: &str) -> Result<(PathBuf, V)> {
+pub(crate) fn plugin(a: &App, name: &str) -> Result<(PathBuf, V)> {
     let obj = plugins(a)?
         .into_iter()
         .find(|x| x["id"] == name)

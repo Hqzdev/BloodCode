@@ -7,11 +7,15 @@ use opencode_ai::{
     },
 };
 use storage::{clean, tokens, transaction};
-#[derive(serde::Serialize, serde::Deserialize, Clone)]
+mod local;
+#[derive(serde::Serialize, serde::Deserialize)]
 pub(crate) struct Entry {
     pub(crate) text_only: bool,
     pub(crate) model: String,
     pub(crate) window: usize,
+    configured: Option<usize>,
+    #[serde(default)]
+    loaded: std::sync::atomic::AtomicUsize,
     pub(crate) provider: String,
     name: String,
     pub(crate) base: Option<String>,
@@ -19,6 +23,7 @@ pub(crate) struct Entry {
 }
 pub struct Catalog {
     entries: Vec<Entry>,
+    probed: tokio::sync::Mutex<Option<std::time::Instant>>,
     client: std::sync::OnceLock<Client>,
 }
 impl Catalog {
@@ -57,6 +62,8 @@ impl Catalog {
                 {
                     entries.push(Entry {
                         window: 0,
+                        configured: None,
+                        loaded: Default::default(),
                         text_only: m["capabilities"]["tools"] == false || m["tools"] == false,
                         provider: provider.clone(),
                         model: model.clone(),
@@ -78,6 +85,8 @@ impl Catalog {
                     .unwrap_or_else(|_| default.to_owned());
                 entries.push(Entry {
                     window: 0,
+                    configured: None,
+                    loaded: Default::default(),
                     text_only: false,
                     provider: p.into(),
                     name: model.clone(),
@@ -92,6 +101,8 @@ impl Catalog {
                 .unwrap_or_else(|_| "qwen2.5-coder:7b".into());
             entries.push(Entry {
                 window: 0,
+                configured: None,
+                loaded: Default::default(),
                 text_only: false,
                 provider: "local".into(),
                 name: format!("Local · {model}"),
@@ -102,21 +113,27 @@ impl Catalog {
         }
         for e in &mut entries {
             let opt = &cfg["provider"][&e.provider]["models"][&e.model];
+            e.configured = opt["limit"]["context"]
+                .as_u64()
+                .or_else(|| {
+                    team::local(e)
+                        .is_ok()
+                        .then(|| cfg["native"]["harness"]["context"].as_u64())
+                        .flatten()
+                })
+                .map(|n| n.clamp(512, 1048576) as usize);
             let flag = opt["harness"]
                 .as_bool()
                 .or(cfg["native"]["harness"]["enabled"].as_bool());
             if team::local(e).is_ok()
                 && flag.unwrap_or_else(|| e.model.to_lowercase().contains("qwen"))
             {
-                e.window = opt["limit"]["context"]
-                    .as_u64()
-                    .or(cfg["native"]["harness"]["context"].as_u64())
-                    .unwrap_or(16384)
-                    .clamp(2048, 131072) as usize;
+                e.window = e.configured.unwrap_or(16384);
             }
         }
         Ok(Self {
             entries,
+            probed: Default::default(),
             client: Default::default(),
         })
     }
@@ -127,7 +144,7 @@ impl Catalog {
                 let mut seen=std::collections::HashSet::new();
                 V::Array(self.entries.iter().filter(|e|seen.insert(&e.provider)).map(|e|json!({"id":e.provider,"name":e.provider,"activation":"enabled","package":if e.base.is_some(){"@ai-sdk/openai-compatible".to_owned()}else{format!("@ai-sdk/{}",e.provider)}})).collect())
             }
-            _=>V::Array(self.entries.iter().map(|e|json!({"id":e.model,"providerID":e.provider,"modelID":e.model,"name":e.name,"capabilities":{"tools":!e.text_only,"input":["text"],"output":["text"]},"time":{"released":0},"variants":effort::LEVELS.map(|id|json!({"id":id})),"experimental":{"defaultVariant":"medium"},"cost":[],"status":"active","enabled":true,"limit":{"context":if e.window>0{e.window}else{32768},"output":4096}})).collect())
+            _=>V::Array(self.entries.iter().map(|e|json!({"id":e.model,"providerID":e.provider,"modelID":e.model,"name":e.name,"capabilities":{"tools":!e.text_only,"input":["text"],"output":["text"]},"time":{"released":0},"variants":effort::LEVELS.map(|id|json!({"id":id})),"experimental":{"defaultVariant":"medium"},"cost":[],"status":"active","enabled":true,"limit":{"context":e.limit(),"output":4096}})).collect())
         }
     }
     pub(crate) fn select(&self, model: &V) -> Result<&Entry> {
@@ -149,6 +166,7 @@ pub fn active(a: &App) -> V {
 }
 pub(crate) struct Turn {
     pub(crate) task: String,
+    pub(crate) skill_note: Option<String>,
     pub(crate) sid: String,
     pub(crate) d: String,
     pub(crate) mid: String,
@@ -170,7 +188,7 @@ pub fn submit(
     v: &V,
     access: tools::Access,
 ) -> Result<V> {
-    for k in ["files", "agents", "skills"] {
+    for k in ["files", "agents"] {
         ensure!(
             v[k].as_array().is_none_or(Vec::is_empty),
             "Unsupported prompt attachment: {k}"
@@ -201,6 +219,15 @@ pub fn submit(
         let effort = effort::Effort::for_model(&s["model"]);
         let model = json!({"id":e.model,"providerID":e.provider,"variant":effort.id()});
         let agent = s["agent"].as_str().unwrap_or_else(|| team::default_agent());
+        let skill_note = if harness::active(e) {
+            harness::extensions::note(a, db, sid, d, &s, &v["skills"])?
+        } else {
+            ensure!(
+                v["skills"].as_array().is_none_or(Vec::is_empty),
+                "Skill attachments require the local harness"
+            );
+            None
+        };
         let delegated = team::delegates(agent, e, text);
         team::validate(&json!(agent))?;
         ensure!(!team::child(db, sid)?, "Delegated sessions are read-only");
@@ -286,6 +313,7 @@ pub fn submit(
         Ok((
             Turn {
                 task: text.to_owned(),
+                skill_note,
                 sid: sid.to_owned(),
                 d: d.to_owned(),
                 mid,
@@ -312,6 +340,8 @@ pub fn submit(
         let result=tokio::select!{
             _=token.cancelled()=>Err(anyhow::anyhow!("Interrupted")),
             r=tokio::time::timeout(Duration::from_secs(if turn.delegated{1800}else{300}),async {
+                let catalog=app.models.read().unwrap().clone();
+                if catalog.select(&turn.model).is_ok_and(|e|team::local(e).is_ok()){catalog.refresh().await;}
                 if turn.delegated{team::run(&app,&turn,&mut out,&token).await}else{generate(&app,&turn,&mut out).await}
             })=>r.unwrap_or_else(|_|Err(anyhow::anyhow!("Provider timeout")))
         };
@@ -332,6 +362,8 @@ pub fn submit(
 pub(crate) struct Output {
     pub(crate) text: String,
     pub(crate) first: Option<i64>,
+    // Only the latest request occupies the model window. Totals remain cumulative.
+    pub(crate) context: Option<(i64, i64)>,
     pub(crate) input: i64,
     pub(crate) output: i64,
     pub(crate) tools: Vec<V>,
@@ -344,6 +376,9 @@ async fn generate(a: &Shared, t: &Turn, out: &mut Output) -> Result<()> {
     let mut messages = t.messages.clone();
     let local = harness::active(e);
     let mut guide = local.then(|| harness::Guide::new(a, t));
+    if local {
+        harness::extensions::inject(t, &mut messages);
+    }
     let plan = guide.as_ref().map_or(t.agent == "plan", |g| g.plan);
     if let Some(g) = &mut guide {
         harness::phase(a, t, "context");
@@ -361,13 +396,27 @@ async fn generate(a: &Shared, t: &Turn, out: &mut Output) -> Result<()> {
         let effort = effort::Effort::for_model(&t.model);
         effort.configure(&mut request, e, harness::deep(t), 4096);
         let mut permit = None;
+        let mut required_tool = None;
         if let Some(g) = &mut guide {
             harness::phase(a, t, "context");
-            request = request.system(g.system.clone());
-            for d in g.tools.definitions() {
+            let mut defs = g.tools.definitions();
+            let mut system = g.system.clone();
+            if let Some(name) = g.focus_tool.take()
+                && defs.iter().any(|d| d.name == name)
+            {
+                defs.retain(|d| d.name == name);
+                system.push_str(&format!(" For this step call {name} with the user's exact arguments. Do not rely on memory or narrate the action."));
+                if e.model.to_lowercase().contains("qwen") {
+                    request = request.tool_choice(opencode_ai::ToolChoice::required());
+                    required_tool = Some(name);
+                }
+            }
+            request = request.system(system);
+            for d in defs {
                 request = request.tool(d)
             }
             let count = harness::context::pack(e, client, &mut request).await?;
+            out.context = Some((count.input as i64, 0));
             g.ledger.counts.push(
                 json!({"estimated":count.input,"tokenizer":count.exact,"trimmed":count.removed}),
             );
@@ -398,6 +447,11 @@ async fn generate(a: &Shared, t: &Turn, out: &mut Output) -> Result<()> {
         while let Some(event) = stream.next().await {
             match event? {
                 StreamEvent::TextDelta(d) => {
+                    // A forced lookup can emit a guess before it sends its tool call.
+                    // Only report the subsequent response grounded in the tool result.
+                    if required_tool.is_some() {
+                        continue;
+                    }
                     if local && previous == out.text.len() {
                         harness::phase(a, t, "reply");
                     }
@@ -426,6 +480,14 @@ async fn generate(a: &Shared, t: &Turn, out: &mut Output) -> Result<()> {
                         {
                             last["actual"] = json!(u.input_tokens);
                         }
+                        if team::local(e).is_ok() {
+                            let input = u.input_tokens.unwrap_or_default() as i64;
+                            let fallback = out.context.unwrap_or_default().0;
+                            out.context = Some((
+                                if input > 0 { input } else { fallback },
+                                u.output_tokens.unwrap_or_default() as i64,
+                            ));
+                        }
                         out.input += u.input_tokens.unwrap_or_default() as i64;
                         out.output += u.output_tokens.unwrap_or_default() as i64;
                     }
@@ -434,6 +496,12 @@ async fn generate(a: &Shared, t: &Turn, out: &mut Output) -> Result<()> {
             }
         }
         drop(permit);
+        if let Some(name) = required_tool {
+            ensure!(
+                !calls.is_empty() && calls.iter().all(|c| c.name == name),
+                "Модель не вызвала требуемый инструмент {name}. Результат не подтверждён."
+            );
+        }
         if calls.is_empty() {
             if let Some(g) = &guide {
                 if out.text.len() == previous && !retry {
@@ -542,7 +610,8 @@ pub(crate) fn finish(
     cancel: bool,
 ) -> Result<()> {
     let end = now();
-    let usage = tokens(out.input, out.output);
+    let (input, output) = out.context.unwrap_or((out.input, out.output));
+    let usage = tokens(input, output);
     let error=err.map(|e|json!({"type":if cancel{"Interrupted"}else{"ProviderError"},"message":e.to_string().chars().take(500).collect::<String>()}));
     let mut content = vec![json!({"type":"text","text":out.text})];
     content.extend(out.tools.iter().cloned());

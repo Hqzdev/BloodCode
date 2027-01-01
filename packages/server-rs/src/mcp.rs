@@ -210,7 +210,13 @@ impl Transport {
         }
     }
 }
-async fn client(a: Shared, mut io: Transport, name: String, d: Option<String>) -> Result<()> {
+async fn client(
+    a: Shared,
+    mut io: Transport,
+    name: String,
+    d: Option<String>,
+    ready: Option<oneshot::Sender<()>>,
+) -> Result<()> {
     let tools=tokio::time::timeout(Duration::from_secs(12),async{
         io.rpc(1,"initialize",json!({"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"bloodcode-server","version":VERSION}})).await?;
         io.send(json!({"jsonrpc":"2.0","method":"notifications/initialized"})).await?;
@@ -231,6 +237,9 @@ async fn client(a: Shared, mut io: Transport, name: String, d: Option<String>) -
         return Ok(());
     }
     a.mcp.peers.lock().unwrap().insert(key.clone(), peer);
+    if let Some(tx) = ready {
+        let _ = tx.send(());
+    }
     let mut n = 2;
     loop {
         tokio::select! {
@@ -279,13 +288,13 @@ pub async fn connect(
     }
     ws.max_message_size(4 * 1024 * 1024)
         .on_upgrade(move |ws| async move {
-            if let Err(e) = client(a, Transport::Ws(Box::new(ws)), name, Some(d)).await {
+            if let Err(e) = client(a, Transport::Ws(Box::new(ws)), name, Some(d), None).await {
                 eprintln!("MCP handshake failed: {e}")
             }
         })
 }
 
-fn start(a: &Shared, name: &str, server: &V) -> Result<()> {
+fn start(a: &Shared, name: &str, server: &V) -> Result<oneshot::Receiver<()>> {
     use std::process::Stdio;
     let io = match server["type"].as_str() {
         Some("local") => {
@@ -354,11 +363,88 @@ fn start(a: &Shared, name: &str, server: &V) -> Result<()> {
     {
         old.cancel()
     }
+    let (tx, rx) = oneshot::channel();
     tokio::spawn(async move {
-        tokio::select! {_=cancel.cancelled()=>(),_ = client(app,io,name,None)=>()}
+        tokio::select! {_=cancel.cancelled()=>(),_ = client(app,io,name,None,Some(tx))=>()}
     });
-    Ok(())
+    Ok(rx)
 }
+pub fn catalogue(a: &App, d: &str) -> Result<V> {
+    let cfg = catalog::settings(a)?;
+    let names = cfg["mcp"]
+        .as_object()
+        .into_iter()
+        .flat_map(|m| m.keys())
+        .collect::<Vec<_>>();
+    let mut tools = vec![];
+    a.mcp.visit(d, |p, k, def| {
+        if tools.len() < 100 {
+            tools.push(json!({"server":p.name,"tool":k,"method":def["name"]}));
+        }
+    });
+    Ok(json!({"configured":names,"connected":a.mcp.list(d),"tools":tools}))
+}
+
+// Publish the new config only after initialize and tools/list succeeded.
+pub async fn attach(a: &Shared, d: &str, v: &V) -> Result<V> {
+    let name = store::key(v, "name")?;
+    store::local_name(&name)?;
+    let url = v.get("url");
+    let cmd = v.get("command");
+    ensure!(url.is_none() || cmd.is_none(), "Supply one transport");
+    let connected = || {
+        a.mcp
+            .list(d)
+            .as_array()
+            .is_some_and(|peers| peers.iter().any(|p| p["name"] == name))
+    };
+    let (ready, before, spec) = {
+        let _lock = a.mcp.changes.lock().unwrap();
+        let before = catalog::settings(a)?["mcp"][&name].clone();
+        ensure!(
+            (url.is_none() && cmd.is_none()) || (before.is_null() && !connected()),
+            "MCP server already exists. Use name only."
+        );
+        if connected() {
+            return catalogue(a, d);
+        }
+        let mut spec = if let Some(value) = url {
+            json!({"type":"remote","url":harness::extensions::endpoint(value.as_str().context("Expected URL")?)?})
+        } else if let Some(args) = cmd {
+            ensure!(
+                args.as_array()
+                    .is_some_and(|xs| (1..=64).contains(&xs.len())
+                        && xs.iter().all(|x| x
+                            .as_str()
+                            .is_some_and(|s| !s.is_empty() && !s.contains(['\n', '\r', '\0'])))),
+                "Invalid command array"
+            );
+            json!({"type":"local","command":args})
+        } else {
+            ensure!(
+                before.is_object(),
+                "Unknown MCP server. Supply the user's URL or command."
+            );
+            before.clone()
+        };
+        spec["enabled"] = json!(true);
+        spec["disabled"] = json!(false);
+        (start(a, &name, &spec)?, before, spec)
+    };
+    ready
+        .await
+        .context("MCP initialization or tools/list failed. No settings saved.")?;
+    let _lock = a.mcp.changes.lock().unwrap();
+    let mut cfg = catalog::settings(a)?;
+    ensure!(
+        connected() && cfg["mcp"][&name] == before,
+        "MCP configuration changed or disconnected"
+    );
+    cfg["mcp"][&name] = spec;
+    store::write_config(&a.root, &cfg)?;
+    catalogue(a, d)
+}
+
 pub fn start_local(a: &Shared) -> Result<()> {
     let cfg = config(config_file(&a.root))?;
     if let Some(servers) = cfg["mcp"].as_object() {
@@ -483,7 +569,7 @@ pub fn handle(
         .retain(|_, p| p.name != *name || p.dir.is_some());
     if cfg["mcp"][name]["enabled"] == true {
         let _guard = rt.enter();
-        start(a, name, &cfg["mcp"][name])?
+        let _ready = start(a, name, &cfg["mcp"][name])?;
     }
     store::write_config(&a.root, &cfg)?;
     Ok(V::Null)

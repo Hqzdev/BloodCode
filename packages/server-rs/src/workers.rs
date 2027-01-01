@@ -44,7 +44,8 @@ async fn execute(mut req: V, mut send: impl FnMut(V) -> Result<()>) -> Result<()
             }
             let client = Client::default_http();
             if harness::active(&e) {
-                harness::context::pack(&e, &client, &mut request).await?;
+                let count = harness::context::pack(&e, &client, &mut request).await?;
+                send(json!({"in":count.input}))?;
             }
             let mut stream = client.stream(request).await?;
             while let Some(next) = stream.next().await {

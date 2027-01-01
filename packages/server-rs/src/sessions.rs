@@ -148,7 +148,14 @@ pub fn instructions(db: &Connection, sid: &str) -> Result<String> {
     }
     Ok(parts.join("\n"))
 }
-fn context_info(db: &Connection, sid: &str, s: &V, raw: bool, q: &Query) -> Result<V> {
+fn context_info(
+    db: &Connection,
+    sid: &str,
+    s: &V,
+    raw: bool,
+    q: &Query,
+    limit: usize,
+) -> Result<V> {
     let seq: i64 = db.query_row(
         "SELECT coalesce(max(seq),0) FROM session_message WHERE session_id=?",
         [sid],
@@ -191,7 +198,7 @@ fn context_info(db: &Connection, sid: &str, s: &V, raw: bool, q: &Query) -> Resu
     let cached = |t: &V| json!({"input":t["input"].as_i64().unwrap_or(0),"cacheRead":t["cache"]["read"].as_i64().unwrap_or(0),"cacheWrite":t["cache"]["write"].as_i64().unwrap_or(0)});
     Ok(data(
         json!({"sessionID":sid,"throughSeq":seq,"estimatedTotal":offset,"compacted":comp.is_some(),"compactionCount":comp.as_ref().and_then(|x|x["count"].as_u64()).unwrap_or(0),
-      "window":clean(json!({"model":s["model"],"limit":32768,"measured":offset,"lastOutput":last["tokens"]["output"].as_i64().unwrap_or(0),"lastReasoning":last["tokens"]["reasoning"].as_i64().unwrap_or(0)})),
+      "window":clean(json!({"model":s["model"],"limit":limit,"measured":last["tokens"]["input"].as_u64().filter(|n|*n>0).unwrap_or(offset as u64),"lastOutput":last["tokens"]["output"].as_i64().unwrap_or(0),"lastReasoning":last["tokens"]["reasoning"].as_i64().unwrap_or(0)})),
       "cache":{"last":cached(&last["tokens"]),"session":cached(&s["tokens"]),"misses":0},"prompt":{"source":"estimated","system":[],"tools":[]},
       "media":{"count":media,"bytes":bytes},"buckets":[{"id":"chat","tokens":offset,"count":parts.len(),"items":[]}],"steps":[]}),
     ))
@@ -316,7 +323,14 @@ pub fn handle(
         let notes = format!("instructions/{sid}");
         match (m, p) {
             ("GET", ["context", kind @ ("raw" | "usage")]) => {
-                return context_info(db, sid, &s, *kind == "raw", q);
+                let limit = a
+                    .models
+                    .read()
+                    .unwrap()
+                    .select(&s["model"])
+                    .map(|e| e.limit())
+                    .unwrap_or(32768);
+                return context_info(db, sid, &s, *kind == "raw", q, limit);
             }
             ("GET", ["inbox"]) => return Ok(data(V::Array(queue(db, sid)?))),
             ("PATCH" | "DELETE", ["inbox", mid]) => {

@@ -316,19 +316,39 @@ pub async fn run(
         other => other,
     };
     let input = &call.input;
+    let extension = harness::extensions::handles(name);
     ensure!(
-        !plan || matches!(name, "list" | "read") || harness::workspace::is_search(name),
+        !extension || ledger.is_some(),
+        "Integration tools require the local harness"
+    );
+    ensure!(
+        !plan
+            || matches!(name, "list" | "read")
+            || harness::workspace::is_search(name)
+            || harness::extensions::read_only(name),
         "Read-only agent"
     );
     let key = id("per");
-    let resource = input[if name == "shell" { "command" } else { "path" }]
-        .as_str()
-        .unwrap_or(name);
+    let resource = input[if name == "shell" {
+        "command"
+    } else if extension && input["url"].is_string() {
+        "url"
+    } else if extension && input["query"].is_string() {
+        "query"
+    } else if extension {
+        "name"
+    } else {
+        "path"
+    }]
+    .as_str()
+    .unwrap_or(name);
     let request = json!({"id":key,"sessionID":sid,"action":name,"resources":[resource],"metadata":{"input":input,"directory":d},
         "source":{"type":"tool","messageID":mid,"id":call.id},"message":format!("{} in {}: {}",name,d,input)});
     let diagnostic = name == "shell" && harness::readonly(&turn.agent, &turn.task);
     if !permitted(a, sid, name, resource, turn.access)?
         || diagnostic
+        // A newly registered stdio command also runs at future profile launches.
+        || (name=="mcp_connect" && input.get("command").is_some())
         || (turn.access == Access::Legacy && ledger.is_some() && name == "shell")
     {
         if ledger.is_some() {
@@ -417,6 +437,7 @@ pub async fn run(
             }
             Ok(result)
         }
+        _ if extension => harness::extensions::execute(a, turn, name, input, plan).await,
         _ => a.mcp.call(d, name, input).await,
     }
 }

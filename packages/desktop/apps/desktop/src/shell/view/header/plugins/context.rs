@@ -46,6 +46,7 @@ impl MeterReading {
 #[derive(Clone, Copy)]
 struct ContextUsage {
     reading: MeterReading,
+    local_limit: Option<u64>,
     cost: f64,
     show_cost: bool,
 }
@@ -73,7 +74,7 @@ pub(crate) fn context_snapshot(s: &App, sid: &str, t: Option<&Transcript>) -> Co
     let usage = context_usage(s, info, t);
     let open = rune::Tracked::untracked(&s.plugins).overlay.popover_open("context", "usage");
     let mut h = std::hash::DefaultHasher::new();
-    (3u8, info.id.as_str(), usage.reading, usage.cost.to_bits(), usage.show_cost, open).hash(&mut h);
+    (3u8, info.id.as_str(), usage.reading, usage.local_limit, usage.cost.to_bits(), usage.show_cost, open).hash(&mut h);
     ContextSnapshot { stamp: h.finish(), usage: Some(usage), open }
 }
 
@@ -81,14 +82,19 @@ fn context_usage(s: &App, info: &SessionInfo, t: Option<&Transcript>) -> Context
     let transcript = t.or_else(|| rune::Tracked::untracked(&s.transcripts).get(info.id.as_str()));
     let lookup = usage_lookup_for(s, info, transcript);
     let usage_model = match lookup {
-        UsageLookup::Measured(a, _) => a.model.as_ref(),
+        UsageLookup::Measured(a, _) => a.model.as_deref(),
         UsageLookup::Compacted | UsageLookup::Empty => None,
     };
+    let usage_model = usage_model.or(info.model.as_deref());
     let usage_provider_id = usage_model.map(|m| m.provider.as_str()).filter(|v| !v.is_empty());
     let usage_model_id = usage_model.map(|m| m.id.as_str()).filter(|v| !v.is_empty());
 
     // Read catalog untracked; `plugins::version(s)` and `context_snapshot` carry `cat_stamp` / derived metrics.
     let catalog = s.composer_ext.pickers.catalog_untracked();
+    let limit = usage_provider_id.zip(usage_model_id).and_then(|(prov, model)| {
+        with_colon_key(prov, model, |key| catalog.limits.get(key).copied())
+            .filter(|&n| n > 0).map(|n| n as u64)
+    });
     let reading = match lookup {
         UsageLookup::Empty => MeterReading::Zero,
         UsageLookup::Compacted => MeterReading::Unmeasured,
@@ -99,16 +105,7 @@ fn context_usage(s: &App, info: &SessionInfo, t: Option<&Transcript>) -> Context
                 .saturating_add(k.reasoning)
                 .saturating_add(k.cache_read)
                 .saturating_add(k.cache_write);
-            let percent = match (usage_provider_id, usage_model_id) {
-                (Some(prov), Some(model)) => {
-                    with_colon_key(prov, model, |key| catalog.limits.get(key).copied())
-                        .filter(|&limit| limit > 0)
-                        .map(|limit| {
-                            ((total as f64 / limit as f64) * 100.0).round().clamp(0.0, 100.0) as u32
-                        })
-                }
-                _ => None,
-            };
+            let percent = limit.map(|n| ((total as f64 / n as f64) * 100.0).round().clamp(0.0, 100.0) as u32);
             MeterReading::Measured { total, percent }
         }
     };
@@ -133,7 +130,8 @@ fn context_usage(s: &App, info: &SessionInfo, t: Option<&Transcript>) -> Context
         true
     };
 
-    ContextUsage { reading, cost, show_cost }
+    let local_limit = limit.filter(|_| !show_cost || matches!(usage_provider_id, Some("local" | "ollama" | "lmstudio")));
+    ContextUsage { reading, local_limit, cost, show_cost }
 }
 
 pub(super) fn context_button(
@@ -162,7 +160,7 @@ pub(super) fn context_button(
         sid,
         compact,
         open,
-        usage.reading,
+        (usage.reading, usage.local_limit),
         usage.cost.to_bits(),
         usage.show_cost,
         crate::plugin_host::scope_epoch(crate::plugin_host::SurfaceScope::Header),
@@ -182,7 +180,8 @@ pub(super) fn context_button(
                 plugin_message(s, "context", lang, "usage.toggle", "Toggle session context")
             };
             let tokens_text = usage.reading.total().map(|total| {
-                format_number(total as f64, &NumberFormat { notation: Some(NumberNotation::Compact), ..Default::default() })
+                let notation = usage.local_limit.is_none().then_some(NumberNotation::Compact);
+                format_number(total as f64, &NumberFormat { notation, ..Default::default() })
             });
             let cost_text = (usage.show_cost || !compact).then(|| {
                 format_number(usage.cost, &NumberFormat { style: Some(NumberStyle::Currency), ..Default::default() })
@@ -191,6 +190,9 @@ pub(super) fn context_button(
             if let Some(tok) = tokens_text.as_deref() {
                 spoken.push_str(", ");
                 spoken.push_str(tok);
+                if let Some(limit) = usage.local_limit {
+                    spoken.push_str(&format!(" / {limit}"));
+                }
                 if let MeterReading::Measured { percent: Some(pct), .. } = usage.reading {
                     spoken.push_str(&format!(", {pct}%"));
                 }
@@ -200,6 +202,7 @@ pub(super) fn context_button(
                 spoken.push_str(cost);
             }
 
+            let hint = if usage.local_limit.is_some() { spoken.clone() } else { label.as_ref().to_owned() };
             if compact {
                 let anchor_key = btn_key.clone();
                 let mut btn = row()
@@ -214,9 +217,12 @@ pub(super) fn context_button(
                     .hover(p.hover)
                     .press(p.pressed)
                     .label(spoken)
-                    .help(label.as_ref())
+                    .help(hint)
                     .on_press(move |s: &mut App, tx: &mut Tx| toggle_context_popover(s, &anchor_key, tx))
                     .child(circle);
+                if usage.local_limit.is_some() && usage.reading.total().is_some() {
+                    btn = btn.child(text(format!("{percent}%")).font(TextStyle::new(12.0, 530.0)).color(p.muted).a11y_hidden());
+                }
                 if open {
                     btn = btn.fill(p.pressed);
                 }
@@ -241,7 +247,7 @@ pub(super) fn context_button(
                 .hover(p.hover)
                 .press(p.pressed)
                 .label(spoken)
-                .help(label.as_ref())
+                .help(hint)
                 .on_press(toggle_context_panel)
                 .child(circle);
 
@@ -259,6 +265,10 @@ pub(super) fn context_button(
                     .color(faint_digit),
             };
             btn = btn.child(tokens_el.a11y_hidden());
+            if let Some(limit) = usage.local_limit {
+                let capacity = format_number(limit as f64, &NumberFormat::default());
+                btn = btn.child(text(format!("/ {capacity}")).font(metric_font).color(faint_digit).a11y_hidden());
+            }
 
             if usage.show_cost {
                 let cost_val = (usage.cost * 100.0).round();

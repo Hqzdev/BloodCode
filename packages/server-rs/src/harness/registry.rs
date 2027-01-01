@@ -1,5 +1,10 @@
 use super::*;
-fn schema(name: &str, description: &str, properties: V, required: &[&str]) -> ToolDefinition {
+pub(super) fn schema(
+    name: &str,
+    description: &str,
+    properties: V,
+    required: &[&str],
+) -> ToolDefinition {
     ToolDefinition::new(
         name,
         description,
@@ -56,7 +61,7 @@ pub struct Catalog {
 }
 impl Catalog {
     pub fn new(a: &App, t: &Turn, plan: bool, direct: bool) -> Self {
-        let mut all = tools::definitions(plan);
+        let mut all = tools::definitions(plan || t.agent == "agents");
         all.retain(|d| d.name != "read");
         if let Some(write) = all.iter_mut().find(|d| d.name == "write") {
             write.description =
@@ -78,8 +83,11 @@ impl Catalog {
             json!({}),
             &[],
         ));
+        all.extend(extensions::definitions(plan));
         if !plan {
             all.extend(a.mcp.definitions(&t.d));
+        }
+        if !plan && t.agent != "agents" {
             for (id, desc) in [
                 (
                     "run_tests",
@@ -115,7 +123,7 @@ impl Catalog {
             if plan && diagnostic(t) {
                 enabled.insert("shell".to_string());
             }
-            if !plan {
+            if !plan && t.agent != "agents" {
                 enabled.extend(["edit", "write", "shell"].map(str::to_string));
                 if contains(&q, &["тест", "test "]) {
                     enabled.insert("run_tests".into());
@@ -124,6 +132,7 @@ impl Catalog {
                     enabled.insert("get_errors".into());
                 }
             }
+            extensions::enable(&q, &all, &mut enabled);
             if contains(&q, &["помним", "вспомни", "проверял", "remember", "памят"])
             {
                 enabled.insert("memory".into());
@@ -134,6 +143,23 @@ impl Catalog {
             enabled,
             invalid: 0,
         }
+    }
+    pub fn enable_mcp(&mut self, alias: &str) -> bool {
+        if !self
+            .all
+            .iter()
+            .any(|d| d.name == alias && serde_json::to_vec(d).is_ok_and(|val| val.len() <= 4096))
+        {
+            return false;
+        }
+        self.enabled.insert(alias.to_owned());
+        true
+    }
+    pub fn refresh_mcp(&mut self, a: &App, t: &Turn) {
+        self.all.retain(|d| {
+            !d.name.starts_with("mcp_") || matches!(d.name.as_str(), "mcp_list" | "mcp_connect")
+        });
+        self.all.extend(a.mcp.definitions(&t.d));
     }
     pub fn definitions(&self) -> Vec<ToolDefinition> {
         self.all

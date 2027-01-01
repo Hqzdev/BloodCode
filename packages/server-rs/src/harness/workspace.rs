@@ -251,6 +251,9 @@ pub fn search(
 
 // Only prefetch explicit, safe project paths. The caller still asks normal read permissions.
 pub fn mentioned(dir: &str, task: &str) -> Vec<String> {
+    named_files(dir, task, false, 5)
+}
+pub fn named_files(dir: &str, task: &str, allow_new: bool, max: usize) -> Vec<String> {
     let mut out = Vec::new();
     for part in task.split(|c: char| {
         c.is_whitespace() || c.is_ascii_punctuation() && !matches!(c, '/' | '\\' | '.' | '_' | '-')
@@ -262,10 +265,18 @@ pub fn mentioned(dir: &str, task: &str) -> Vec<String> {
         if let Ok(name) = patch::relative(word)
             && !out.contains(&name)
             && let Ok(p) = patch::target(dir, &name)
-            && p.is_file()
+            && (p.is_file()
+                || (allow_new
+                    && !p.exists()
+                    && p.parent().is_some_and(Path::is_dir)
+                    && p.extension().and_then(|s| s.to_str()).is_some_and(|s| {
+                        !s.is_empty()
+                            && s.len() <= 12
+                            && s.starts_with(|c: char| c.is_ascii_alphabetic())
+                    })))
         {
             out.push(name);
-            if out.len() == 5 {
+            if out.len() == max {
                 break;
             }
         }

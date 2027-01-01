@@ -64,6 +64,7 @@ install -m 755 "$bin/bloodcode-server" "$contents/MacOS/bloodcode-server"
 install -m 755 "$bin/bloodcode" "$contents/Helpers/bloodcode"
 "$bin/bloodcode-server" --version > "$contents/Resources/bloodcode-server.version"
 cp LICENSE packages/server-rs/scripts/{bloodcode,qwen}.example.json "$contents/Resources/"
+cp script/install-bloodcode-cli.sh "$contents/Resources/"
 for size in 16 32 128 256 512; do
   for scale in 1 2; do
     px=$((size*scale))

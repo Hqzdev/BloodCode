@@ -565,6 +565,13 @@ pub(crate) fn fold_turn<'a>(
                 }
                 Part::Tool(t) => {
                     let (id, name, status, files, payload) = (&*t.id, t.name.as_str(), &t.status, t.files(), &t.payload);
+                    // The coordinator already reports its progress in the status lane.
+                    // The final answer summarizes automatic checks. Keep failures visible.
+                    if matches!(name, "subagent" | "check") && *status != ToolStatus::Error
+                        && matches!(a.agent.as_deref(), Some("agents" | "agents-research" | "agents-review"))
+                    {
+                        continue;
+                    }
                     if name == "execute" && let Some(flat_parts) = codemode::shared_execute_parts(id, status, payload, files, execute_block) {
                         ends_on_thought = false;
                         for p in flat_parts.iter() {
