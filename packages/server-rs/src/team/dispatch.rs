@@ -1,6 +1,8 @@
 //! Predictable delegation for AGENTS. Only the server may decide roles, scope and order.
 //! The original free-form team profiles still let the lead model choose its own tools.
 use super::*;
+mod blocks;
+pub(super) use blocks::{large, review_verdict};
 
 pub(super) const PROFILES: [(&str, &str); 3] = [
     ("agents", "AGENTS · Разработка"),
@@ -15,8 +17,15 @@ pub(super) fn enabled(id: &str) -> bool {
 // A narrow test exclusion must not turn an explicit production edit into an all-read turn.
 // Only standalone clauses qualify. Keep ambiguous or compound prohibitions read-only.
 fn test_exclusion(clause: &str) -> bool {
+    // A standalone Markdown list item can exclude tests just like a plain sentence.
+    let line = clause.trim();
+    let instruction = line
+        .strip_prefix(['-', '*', '+', '•'])
+        .filter(|rest| rest.starts_with(char::is_whitespace))
+        .unwrap_or(line)
+        .trim_start();
     matches!(
-        clause.trim(),
+        instruction,
         "не меняй тесты"
             | "не меняйте тесты"
             | "не изменяй тесты"
@@ -68,6 +77,11 @@ pub(super) fn read_only(agent: &str, text: &str) -> bool {
                 "проверь ",
                 "найди ",
                 "изучи ",
+                "проанализируй ",
+                "разбери ",
+                "исследование ",
+                "analyze ",
+                "inspect ",
                 "исследуй ",
                 "посмотри ",
                 "what ",
@@ -87,9 +101,12 @@ pub(super) fn permits_write(turn: &Turn, path: &str) -> bool {
         return true;
     }
     !path.to_lowercase().split('/').any(|segment| {
-        segment
-            .split(['.', '-', '_'])
-            .any(|part| matches!(part, "test" | "tests" | "spec" | "specs"))
+        segment.split(['.', '-', '_']).any(|part| {
+            matches!(
+                part,
+                "test" | "tests" | "spec" | "specs" | "check" | "checks"
+            )
+        })
     })
 }
 
@@ -101,6 +118,13 @@ enum Workflow {
 
 impl Workflow {
     fn choose(turn: &Turn, read_only: bool) -> Self {
+        #[cfg(any(target_os = "macos", feature = "blood-core"))]
+        return match blood::workflow(&turn.agent, read_only) {
+            1 => Self::Review,
+            3 if !read_only => Self::Build(harness::workspace::mentioned(&turn.d, &turn.task)),
+            _ => Self::Research,
+        };
+        #[cfg(not(any(target_os = "macos", feature = "blood-core")))]
         match turn.agent.as_str() {
             "agents-review" => Self::Review,
             "agents-research" => Self::Research,
@@ -125,13 +149,6 @@ impl Run<'_> {
     ) -> Result<String> {
         ensure!(!self.token.is_cancelled(), "Cancelled");
         let t = self.root;
-        let n = self.state["tasks"].as_array().unwrap().len() + 1;
-        delta(
-            self.app,
-            t,
-            out,
-            &format!("{}**{n}. {title}**\n\n", if n == 1 { "" } else { "\n\n" }),
-        );
         let prompt = format!(
             "{}\n\n[BloodCode routing note] Work only on this assignment in the language of the request above. {goal}",
             t.task
@@ -140,6 +157,21 @@ impl Run<'_> {
             prompt.len() <= 8192,
             "Задание слишком длинное для передачи агенту. Сократите его или разделите на части."
         );
+        self.send_assignment(out, role, title, scope, prompt, true)
+            .await
+    }
+
+    async fn send_assignment(
+        &mut self,
+        out: &mut Output,
+        role: &str,
+        title: &str,
+        scope: &str,
+        prompt: String,
+        publish: bool,
+    ) -> Result<String> {
+        ensure!(!self.token.is_cancelled(), "Cancelled");
+        let t = self.root;
         let call = ToolCallPart::new(
             id("call"),
             "subagent",
@@ -147,12 +179,24 @@ impl Run<'_> {
         );
         let reply = self.action(t, out, "lead", ".", call).await?;
         ensure!(!reply.trim().is_empty(), "Субагент не вернул результат");
+        if !publish {
+            return Ok(reply);
+        }
+        if !out.text.is_empty() {
+            delta(self.app, t, out, "\n\n");
+        }
         delta(self.app, t, out, &reply);
         Ok(reply)
     }
 
     pub(super) async fn dispatch(&mut self, out: &mut Output) -> Result<()> {
         let t = self.root;
+        if t.agent == "agents" {
+            let paths = blocks::targets(t, self.state["readOnly"] == true);
+            if paths.len() >= 3 || large(&t.task) {
+                return self.dispatch_blocks(out, paths).await;
+            }
+        }
         let workflow = Workflow::choose(t, self.state["readOnly"] == true);
         match workflow {
             Workflow::Research | Workflow::Review => {
@@ -231,7 +275,11 @@ impl Run<'_> {
                         out,
                         "implement",
                         "Черновик правки",
-                        ".",
+                        if paths.len() == 1 && t.access == tools::Access::Full {
+                            paths[0].as_str()
+                        } else {
+                            "."
+                        },
                         format!("{goal}{hint}"),
                     )
                     .await?;
@@ -260,16 +308,13 @@ impl Run<'_> {
         messages: &mut Vec<Message>,
     ) -> Result<bool> {
         let files = harness::workspace::mentioned(&t.d, &self.root.task);
-        let Some(target) = files.iter().find(|f| {
-            if scope == "." {
-                files.len() == 1
-            } else {
-                f.as_str() == scope
-            }
-        }) else {
-            return Ok(false);
+        let target = match (scope, files.as_slice()) {
+            (".", [one]) => one.as_str(),
+            (".", _) => return Ok(false),
+            _ => scope,
         };
-        if patch::target(&t.d, target)?.metadata()?.len() > 14000 {
+        let file = patch::target(&t.d, target)?;
+        if !file.is_file() || file.metadata()?.len() > 14000 {
             return Ok(false);
         }
         let mut at = 1;

@@ -40,8 +40,16 @@ static ALLOC: procwatch::alloc::Counting<bloodcode_desktop::OomGuard<mimalloc::M
 #[cfg(code_layers)]
 include!("../layers/gen/all.rs");
 
+#[cfg(bloodcode_core)]
+mod bloodcode_macos;
+
 #[cfg(not(target_arch = "wasm32"))]
 fn main() {
+    #[cfg(bloodcode_core)]
+    if let Err(reason) = bloodcode_macos::start() {
+        eprintln!("BloodCode failed to open the profile. {reason}");
+        std::process::exit(1);
+    }
     #[cfg(windows)]
     if option_env!("OPENCODE_RUST_SERVER").is_some() {
         use std::{env, path::PathBuf};

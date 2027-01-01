@@ -103,6 +103,7 @@ impl PickerHost for App {
         }
     }
     fn picker_agent_enabled(&self) -> bool {
+        if opencode_pickers::view::reasoning::NATIVE { return true; }
         if self.settings.show_agent {
             return true;
         }
@@ -116,10 +117,12 @@ impl PickerHost for App {
         self.agent_enabled_for(is_subagent, current_agent)
     }
     fn picker_uses_drawer(&self, kind: Kind) -> bool {
+        if opencode_pickers::view::reasoning::NATIVE && matches!(kind, Kind::Effort | Kind::Access) { return false; }
         kind != Kind::Project
             && (session_view::style::narrow() || (kind == Kind::Agent && self.web_touch_composer()))
     }
     fn picker_model_presets(&self) -> bool {
+        if opencode_pickers::view::reasoning::NATIVE { return false; }
         // Narrow windows use the drawer. Empty and free-only catalogs keep the connection flow.
         !self.narrow()
             && !self.composer_ext.pickers.catalog.models.is_empty()
@@ -254,6 +257,7 @@ impl PickerHost for App {
         }
     }
     fn picker_open_unpaid(&mut self, tx: &mut Tx) -> bool {
+        if opencode_pickers::view::reasoning::NATIVE { return false; }
         crate::connect::open_unpaid(self, tx);
         true
     }

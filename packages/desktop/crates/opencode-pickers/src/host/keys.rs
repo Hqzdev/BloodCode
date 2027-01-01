@@ -193,7 +193,7 @@ fn picker_keys_ops(s: &mut dyn ops::HostOps, ev: &KeyEvent, tx: &mut Tx) -> bool
     }
     // A focused trigger opens its list on the arrows too, as Kobalte's `MenuTrigger.onKeyDown`
     // does (`ArrowDown` focuses the first row, `ArrowUp` the last).
-    let toolbar_focus = [Kind::Agent, Kind::Model, Kind::Effort, Kind::Speed].into_iter().find(|k| tx.focused() == Some(k.key()));
+    let toolbar_focus = [Kind::Agent, Kind::Model, Kind::Effort, Kind::Speed, Kind::Access].into_iter().find(|k| tx.focused() == Some(k.key()));
     if matches!(ev.key, Key::Down | Key::Up) && ev.mods == Default::default()
         && let Some(kind) = toolbar_focus {
         let entry = if ev.key == Key::Up { menu::EntryFocus::Last } else { menu::EntryFocus::First };
@@ -221,7 +221,8 @@ fn flyout_key(s: &mut dyn ops::HostOps, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let Some(index) = s.pickers().hover.option() else { return false };
     let Some(id) = s.pickers().hover.flyout_model().map(str::to_owned) else { return false };
     let Some(model) = s.pickers().catalog.models.find_first_key(&id) else { return false };
-    let count = model.variants.len() + 2;
+    let first = usize::from(crate::view::reasoning::show_default(&model.variants));
+    let count = model.variants.len() + first + 1;
     let backward = if opencode_i18n::direction() == opencode_i18n::Direction::Ltr { Key::Left } else { Key::Right };
     let option = match &ev.key {
         Key::Down => (index + 1) % count,
@@ -237,7 +238,7 @@ fn flyout_key(s: &mut dyn ops::HostOps, ev: &KeyEvent, tx: &mut Tx) -> bool {
         Key::Enter => {
             if index == count - 1 { s.toggle_favorite(&id, false); s.model_flyout_dismissed(tx); }
             else {
-                let effort = index.checked_sub(1).and_then(|i| model.variants.get(i)).cloned().unwrap_or_default();
+                let effort = index.checked_sub(first).and_then(|i| model.variants.get(i)).cloned().unwrap_or_default();
                 s.choose_effort(&id, &effort, tx);
             }
             return true;

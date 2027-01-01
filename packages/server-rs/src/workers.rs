@@ -27,11 +27,12 @@ async fn execute(mut req: V, mut send: impl FnMut(V) -> Result<()>) -> Result<()
                     .context("Missing instructions")?
                     .to_owned(),
             );
-            request.max_tokens = Some(
-                body["limit"]
-                    .as_u64()
-                    .context("Missing token limit")?
-                    .min(4096),
+            let limit = body["limit"].as_u64().context("Missing token limit")?;
+            effort::Effort::parse(&body["variant"])?.configure(
+                &mut request,
+                &e,
+                body["deep"] == true,
+                limit,
             );
             for def in
                 serde_json::from_value::<Vec<opencode_ai::ToolDefinition>>(body["tools"].take())?
@@ -43,9 +44,8 @@ async fn execute(mut req: V, mut send: impl FnMut(V) -> Result<()>) -> Result<()
             }
             let client = Client::default_http();
             if harness::active(&e) {
-                let limit = request.max_tokens.unwrap_or(4096);
-                harness::request_options(&mut request, &e, body["deep"] == true, limit);
-                harness::context::pack(&e, &client, &mut request).await?;
+                let count = harness::context::pack(&e, &client, &mut request).await?;
+                send(json!({"in":count.input}))?;
             }
             let mut stream = client.stream(request).await?;
             while let Some(next) = stream.next().await {

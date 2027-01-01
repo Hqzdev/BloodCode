@@ -347,6 +347,9 @@ impl Pickers {
     /// session (`selection.tsx` `promote`; official's test "new-session drafts remember each
     /// agent's model and hand off inactive choices").
     pub fn promote_draft(&mut self, draft: &str, id: &str) {
+        if let Some(access) = self.access.remove(draft) {
+            self.access.insert(id.to_owned(), access);
+        }
         if let Some(choices) = self.choices.remove(draft).filter(|c| !c.is_empty()) {
             self.choices.insert(id.to_owned(), choices);
         }

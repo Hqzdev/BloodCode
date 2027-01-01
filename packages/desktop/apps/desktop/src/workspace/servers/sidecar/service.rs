@@ -540,7 +540,7 @@ pub(super) fn ensure(opts: &EnsureOptions<'_>, disposed: &AtomicBool) -> Result<
     let deadline = Instant::now() + opts.timing.promise_timeout;
     // The native Windows entry point already started the private server. Give it a short
     // registration window on this worker before launching a competing process.
-    if cfg!(windows) && option_env!("OPENCODE_RUST_SERVER").is_some() {
+    if cfg!(any(windows, target_os = "macos")) && option_env!("OPENCODE_RUST_SERVER").is_some() {
         let until = Instant::now() + Duration::from_millis(180);
         while !opts.file.exists() && Instant::now() < until && !disposed.load(Ordering::Relaxed) {
             std::thread::sleep(Duration::from_millis(4));

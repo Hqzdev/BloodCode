@@ -2,6 +2,7 @@ use super::Item;
 
 /// Keep the serialized profile ID stable across language changes.
 pub fn agent_label(id: &str, profiles: &[String]) -> String {
+    if crate::view::reasoning::NATIVE && id == "agents" { return "Agents".to_owned(); }
     if let Some((label, _)) = agent_team_info(id) {
         return label.to_owned();
     }
@@ -35,7 +36,7 @@ fn agent_team_info(id: &str) -> Option<(&'static str, &'static str)> {
 
 pub(super) fn agent_item(id: &str, profiles: &[String]) -> Item {
     let mut item = Item::new(id, agent_label(id, profiles));
-    if let Some((_, description)) = agent_team_info(id) {
+    if !crate::view::reasoning::NATIVE && let Some((_, description)) = agent_team_info(id) {
         item.note = description.to_owned();
     }
     item

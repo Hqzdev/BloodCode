@@ -1,0 +1,124 @@
+namespace bloodcode
+
+@derive(cli.Command)
+@cli.Command(name: "bloodcode", version: "0.5.0", about: "BloodCode • chat | run TEXT | models | sessions | backup | verify", after_help: "Interactive commands: /agent /effort /access /model /new /quit")
+priv struct Options {
+    @cli.Command(help: "agents | build | plan")
+    agent: Option<str>
+    @cli.Command(help: "light | medium | high | very-high | ultra")
+    effort: Option<str>
+    @cli.Command(help: "ask | auto | full")
+    access: Option<str>
+    @cli.Command(short: "m", help: "provider/model")
+    model: Option<str>
+    @cli.Command(short: "s", help: "Resume a session in this directory")
+    session: Option<str>
+    @cli.Command(positional: true)
+    words: Vec<str>
+}
+
+@derive(std.Json, Default)
+priv struct Action {
+    kind: str
+    text: str
+    agent: str
+    effort: str
+    access: str
+    model: str
+    session: str
+}
+
+priv fn message(kind: str, text: str) -> Action {
+    let a = Action.default()
+    a.kind = kind.clone()
+    a.text = text.clone()
+    a
+}
+
+priv fn allowed(options: Vec<str>, choice: str) -> bool { options.contains(choice) }
+
+priv fn parse(args: Vec<str>) -> Action {
+    let opts = cli.parse<Options>(args) catch {
+        cli.Usage { message: msg, code, .. } => {
+            return message(if code == 0 { "help" } else { "error" }, msg)
+        }
+    }
+    let a = Action.default()
+    if opts.agent is .Some(s) { a.agent = std.text.ascii_lower_str(s) }
+    if opts.effort is .Some(s) { a.effort = std.text.ascii_lower_str(s) }
+    if opts.access is .Some(s) { a.access = std.text.ascii_lower_str(s) }
+    if opts.model is .Some(s) { a.model = s.clone() }
+    if opts.session is .Some(s) { a.session = s.clone() }
+    if !allowed(["", "agents", "build", "plan"], a.agent) {
+        return message("error", "Choose agents, build or plan")
+    }
+    if !allowed(["", "light", "medium", "high", "very-high", "ultra"], a.effort) {
+        return message("error", "Choose light, medium, high, very-high or ultra")
+    }
+    if !allowed(["", "ask", "auto", "full"], a.access) {
+        return message("error", "Choose ask, auto or full")
+    }
+    if a.model != "" && (!a.model.contains("/") || a.model.starts_with("/") || a.model.ends_with("/")) {
+        return message("error", "Expected provider/model")
+    }
+    a.kind = "chat"
+    if opts.words.len() == 0 { return a }
+    a.kind = opts.words[0].clone()
+    if a.kind == "run" {
+        a.text = std.text.join(opts.words.slice(1, opts.words.len()), " ")
+        if a.text.trim() == "" { return message("error", "Expected run TEXT") }
+    } else if opts.words.len() != 1 || !allowed(["chat", "sessions", "models", "backup", "verify"], a.kind) {
+        return message("error", "Unknown command. Use bloodcode --help")
+    }
+    a
+}
+
+test "cli uses the same modes and limits as desktop" {
+    let a = parse(["run", "--agent", "Agents", "--effort", "ultra", "--access", "auto", "hello", "мир"])
+    assert a.kind == "run"
+    assert a.agent == "agents"
+    assert a.text == "hello мир"
+    assert a.effort == "ultra"
+    assert a.access == "auto"
+    assert parse(["--access", "allow"]).kind == "error"
+    assert parse(["--agent", "lead"]).kind == "error"
+    assert parse(["run"]).kind == "error"
+    assert parse([]).kind == "chat"
+    assert parse(["--help"]).kind == "help"
+}
+
+// A prompt is never reparsed as flags, even if the user pastes shell syntax.
+priv fn interactive(line: str) -> Action {
+    let clean = line.trim()
+    if clean.is_empty() { return message("skip", "") }
+    if !clean.starts_with("/") { return message("run", clean) }
+    if clean.starts_with("//") { let literal: str = clean[1..clean.len()].clone(); return message("run", literal) }
+    match clean {
+        "/quit" | "/exit" => message("quit", "")
+        "/new" => message("new", "")
+        "/help" => parse(["--help"])
+        "/models" => parse(["models"])
+        "/sessions" => parse(["sessions"])
+        _ => {
+            let words = clean.split(" ")
+            if words.len() != 2 || words[1].is_empty() { return message("error", "Use /help") }
+            let flag = match words[0] {
+                "/effort" => "--effort"
+                "/access" => "--access"
+                "/agent" => "--agent"
+                "/model" => "--model"
+                "/session" => "--session"
+                _ => { return message("error", "Use /help or // to send a literal slash") }
+            }
+            parse([flag, words[1].clone()])
+        }
+    }
+}
+
+test "chat treats pasted flags literally" {
+    assert interactive("--access full").kind == "run"
+    assert interactive("/agent Plan").agent == "plan"
+    assert interactive("/effort ultra").effort == "ultra"
+    assert interactive("/access full yes").kind == "error"
+    assert interactive("//tmp/project").text == "/tmp/project"
+}

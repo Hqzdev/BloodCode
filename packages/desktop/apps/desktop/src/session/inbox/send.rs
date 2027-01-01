@@ -391,6 +391,7 @@ impl App {
         };
         // The server's user message takes this id, so it replaces the local copy below.
         let prompt = Prompt {
+            pc_access: opencode_pickers::view::reasoning::NATIVE.then(|| opencode_pickers::view::access::selected(self)),
             id: Some(opencode_kit::client::message_id()),
             text: text.clone(),
             files: wire

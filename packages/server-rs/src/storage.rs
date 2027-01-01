@@ -51,7 +51,10 @@ fn parse(s: Option<String>) -> V {
         .unwrap_or_default()
 }
 fn disk(d: &str) -> String {
-    d.replace('\\', "/")
+    #[cfg(windows)]
+    return d.replace('\\', "/");
+    #[cfg(not(windows))]
+    d.to_owned()
 }
 fn native(d: &str) -> String {
     d.replace('/', std::path::MAIN_SEPARATOR_STR)
@@ -124,6 +127,56 @@ pub(crate) fn message(db: &Connection, r: &Row) -> rusqlite::Result<V> {
     v["id"] = V::String(r.get("id")?);
     v["type"] = V::String(r.get("type")?);
     Ok(v)
+}
+
+// Older Agents turns prefixed every result with the dispatcher's task title.
+// Only change the response to a history request, never the saved message.
+fn history_message(db: &Connection, r: &Row) -> rusqlite::Result<V> {
+    let mut msg = message(db, r)?;
+    if msg["type"] != "assistant"
+        || !matches!(
+            msg["agent"].as_str(),
+            Some("agents" | "agents-review" | "agents-research")
+        )
+    {
+        return Ok(msg);
+    }
+    let Some(parts) = msg["content"].as_array_mut() else {
+        return Ok(msg);
+    };
+    let Some((body, tools)) = parts.split_first_mut() else {
+        return Ok(msg);
+    };
+    let Some(V::String(text)) = body.get_mut("text") else {
+        return Ok(msg);
+    };
+    if !text.starts_with("**1. ") {
+        return Ok(msg);
+    }
+    for (index, tool) in tools.iter().enumerate() {
+        let input = &tool["state"]["input"];
+        if tool["name"] != "subagent"
+            || !input["prompt"]
+                .as_str()
+                .is_some_and(|s| s.contains("\n\n[BloodCode routing note] "))
+        {
+            break;
+        }
+        let Some(title) = input["description"].as_str() else {
+            break;
+        };
+        let heading = format!("**{}. {title}**\n\n", index + 1);
+        if index == 0 && text.starts_with(&heading) {
+            text.drain(..heading.len());
+        } else if index > 0
+            && let Some(at) = text.find(&format!("\n\n{heading}"))
+        {
+            text.drain(at + 2..at + 2 + heading.len());
+        } else {
+            break;
+        }
+    }
+    Ok(msg)
 }
 pub fn insert(db: &Connection, sid: &str, msg: &V) -> Result<()> {
     let mut payload = msg.clone();
@@ -225,7 +278,7 @@ fn page(db: &Connection, q: &Query, sid: Option<&str>) -> Result<V> {
     while let Some(r) = rows.next()? {
         times.push(r.get::<_, i64>(key)?);
         data.push(if sid.is_some() {
-            message(db, r)?
+            history_message(db, r)?
         } else {
             info(r)?
         });
@@ -428,7 +481,12 @@ pub fn handle(a: &App, m: &str, path: &[&str], q: &Query, d: &str, v: &V) -> Res
                 if !v["agent"].is_null() {
                     team::validate(&v["agent"])?;
                 }
-                return Ok(json!({"data":create(db,events,d,v)?}));
+                effort::Effort::parse(&v["model"]["variant"])?;
+                let mut initial = v.clone();
+                if initial["agent"].is_null() {
+                    initial["agent"] = json!(team::default_agent());
+                }
+                return Ok(json!({"data":create(db,events,d,&initial)?}));
             }
             ("PATCH", ["project", pid]) => {
                 db.execute("UPDATE project SET name=COALESCE(?,name),icon_color=COALESCE(?,icon_color),icon_url=COALESCE(?,icon_url),commands=COALESCE(?,commands),worktree=COALESCE(?,worktree),time_updated=? WHERE id=?",
@@ -452,7 +510,7 @@ pub fn handle(a: &App, m: &str, path: &[&str], q: &Query, d: &str, v: &V) -> Res
                 team::remove(db, sid)?;
                 emit("session.deleted", json!({}))?;
                 db.execute("DELETE FROM session_v2 WHERE id=?", [sid])?;
-                db.execute("DELETE FROM native_record WHERE (category IN ('env','compaction','background','revert','harness') AND key=?1) OR category='instructions/'||?1 OR (category='form' AND json_extract(data,'$.sessionID')=?1)",[sid])?;
+                db.execute("DELETE FROM native_record WHERE (category IN ('env','compaction','background','revert','harness') AND key=?1) OR category='instructions/'||?1 OR category='active-skills/'||?1 OR category='active-plugins/'||?1 OR (category='form' AND json_extract(data,'$.sessionID')=?1)",[sid])?;
                 db.execute("DELETE FROM event_sequence WHERE aggregate_id=?", [sid])?;
             }
             ("PATCH", []) => {
@@ -519,6 +577,7 @@ pub fn handle(a: &App, m: &str, path: &[&str], q: &Query, d: &str, v: &V) -> Res
                 emit("session.viewed", json!({"idle":idle}))?;
             }
             ("POST", ["model"]) => {
+                effort::Effort::parse(&v["model"]["variant"])?;
                 ensure!(
                     v["model"]["id"].is_string() && v["model"]["providerID"].is_string(),
                     "Invalid model"

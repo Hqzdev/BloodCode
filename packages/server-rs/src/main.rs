@@ -1,11 +1,15 @@
 //! Local BloodCode service. Never opens the standard installation's database.
 mod assets;
 mod automation;
+#[cfg(any(target_os = "macos", feature = "blood-core"))]
+#[path = "../../blood-macos/bridge.rs"]
+mod blood;
 mod browser;
 mod catalog;
 mod connect;
 mod credentials;
 mod diagnostics;
+mod effort;
 mod files;
 mod harness;
 mod inference;
@@ -14,7 +18,7 @@ mod mcp;
 mod media;
 mod mobile;
 mod patch;
-#[cfg(windows)]
+mod platform;
 mod profile;
 mod sessions;
 mod shell;
@@ -23,7 +27,6 @@ mod store;
 mod team;
 mod terminal;
 mod tools;
-#[cfg(windows)]
 mod update;
 mod workers;
 
@@ -255,6 +258,17 @@ async fn route(
         }
     };
     let segments: Vec<_> = p.trim_start_matches('/').split('/').collect();
+    if method == Method::GET
+        && matches!(
+            segments.as_slice(),
+            ["api", "model"]
+                | ["api", "model", "default"]
+                | ["api", "experimental", "session", _, "context", "usage"]
+        )
+    {
+        let catalog = a.models.read().unwrap().clone();
+        catalog.refresh().await;
+    }
     if method == Method::POST {
         if let ["api", "session", sid, "permission"] = segments.as_slice() {
             return match tools::ask(&a, sid, value).await {
@@ -292,68 +306,186 @@ async fn route(
     }
     let path = p.to_string();
     let rt = tokio::runtime::Handle::current();
-    let result=tokio::task::spawn_blocking(move || ->Result<Response>{
-        let d=dir(&q)?;
-        let segments:Vec<_>=path.trim_start_matches('/').split('/').collect();
-        let ["api",rest @ ..]=segments.as_slice() else {bail!("Unsupported route")};
-        let m=method.as_str();
-        if matches!(rest,["location"]|["fs",..]|["session"]|["experimental","fs",..])&&Path::new(&d).is_absolute(){
+    let result = tokio::task::spawn_blocking(move || -> Result<Response> {
+        let d = dir(&q)?;
+        let segments: Vec<_> = path.trim_start_matches('/').split('/').collect();
+        let ["api", rest @ ..] = segments.as_slice() else {
+            bail!("Unsupported route")
+        };
+        let m = method.as_str();
+        if matches!(
+            rest,
+            ["location"] | ["fs", ..] | ["session"] | ["experimental", "fs", ..]
+        ) && Path::new(&d).is_absolute()
+        {
             a.locations.lock().unwrap().insert(d.clone());
         }
-        let data=match (m,rest) {
-            (_,["session",sid,"agent-runs",tail @ ..])=>team::route(&a,&rt,m,sid,tail,&q,&value)?,
-            ("POST",["experimental","browser","tunnel",op])=>browser::handle(&a,op,&value)?,
-            (_,["experimental","machine",tail @ ..])=>return machine::handle(&a,&rt,m,tail,&q,&value),
-            (_,["debug",tail @ ..])=>diagnostics::handle(&a,m,tail,&d)?,
-            ("GET",["experimental","session",sid,"log"])=>return diagnostics::log(a,sid.to_string(),&q),
-            (_,["mcp","resource"]|["experimental","mcp",..])=>mcp::handle(&a,&rt,m,rest,&d,&value)?,
-            (_,["integration",_,"connect","command"|"external"|"oauth",..]|["experimental","integration","wellknown"])=>connect::handle(&a,&rt,m,rest,&d,&value)?,
-            (_,["experimental",tail @ ..]) if matches!(tail.first(),Some(&("generate"|"voice")))=>return media::handle(&a,&rt,m,tail,&value),
-            (_,["experimental","automation",tail @ ..])=>automation::handle(&a,&rt,m,tail,&d,&q,&value)?,
-            ("POST",["pair"])=>json!({"code":a.tickets.issue("pair",120,V::Null)?,"expires_in":120}),
-            (_,["experimental","push",tail @ ..])=>mobile::handle(&a,m,tail,&value)?,
-            ("GET",["config"])=>json!([{"type":"directory","path":catalog::folder(&a)}]),
-            (_,["credential"|"integration",..])=>credentials::handle(&a,m,rest,&d,&value)?,
-            (_,["permission","saved",tail @ ..])=>tools::saved(&a,m,tail,&q,&value)?,
-            (_,["experimental","session",sid,"terminal",tail @ ..])=>terminal::session_terminal(&a,m,sid,tail,&value,&q)?,
-            (_,["experimental","persistent-pty",tail @ ..])=>terminal::persistent(&a,m,tail,&value)?,
-            ("GET",["experimental","job"])=>shell::jobs(&a,&q,None)?,
-            ("POST",["experimental","job",jid,"cancel"])=>shell::jobs(&a,&q,Some(jid))?,
-            ("GET",["experimental","skill",k,"file",tail @ ..])=>return catalog::skill_file(&a,&d,k,tail),
-            ("GET",["experimental","plugin",k,"gui","bundle"])=>return catalog::bundle(&a,k),
-            (_,["command"|"skill"|"reference"|"plugin"|"rpc"|"websearch",..]|["location","reload"]|["experimental","flag"|"config"|"usage"|"migration",..])=>catalog::handle(&a,m,rest,&q,&d,&value)?,
-            ("POST"|"DELETE",["worktree",p @ ..])=>catalog::worktree(&a,m,p,&value)?,
-            ("GET",["form"])=>sessions::form(&a,m,None,&[],&d,&q,&value)?,
-            (_,["session",sid,"form",tail @ ..])=>sessions::form(&a,m,Some(sid),tail,&d,&q,&value)?,
-            ("GET",["experimental","session","stats"])=>sessions::stats(&a,&q)?,
-            (_,["experimental","session",sid,tail @ ..]) if !tail.is_empty()&&!matches!(tail.first(),Some(&"export"))=>sessions::handle(&a,&rt,m,sid,tail,&q,&value)?,
-            (_,["session",sid,tail @ ..]) if matches!(tail.first(),Some(&("inbox"|"revert"|"compact"|"background"|"environment"|"command"|"diff")))=>sessions::handle(&a,&rt,m,sid,tail,&q,&value)?,
-            ("POST",["experimental","space",op])=>assets::space(&a,op,&value)?,
-            (_,["experimental",tail @ ..]) if matches!(tail,["media",_]|["blob",_,"content"]|["artifacts",_,"view",..])||media=>return assets::raw_request(&a,m,tail,&q,&h,&body),
-            (_,["experimental",tail @ ..]) if matches!(tail.first(),Some(&("blob"|"artifacts")))=>assets::handle(&a,m,tail,&q,&d,&value)?,
-            ("GET",["config","shell"])=>json!([{"name":"Windows PowerShell","path":env::var("SystemRoot").unwrap_or_else(|_|"C:\\Windows".to_owned())+"\\System32\\WindowsPowerShell\\v1.0\\powershell.exe","acceptable":true}]),
-            ("GET",["mcp"])=>scoped(&d,a.mcp.list(&d)),
-            ("POST",["experimental","client-mcp","token"])=>a.mcp.ticket(&q,&d)?,
-            (_,["permission","request"]|["session",_,"permission",..])=>tools::handle(&a,m,rest,&d,&value)?,
-            ("GET",["worktree"])=>files::worktree(&a,&q)?,
-            ("GET",[k @ ("agent"|"model"|"provider")])=>scoped(&d,a.models.read().unwrap().list(k)),
-            ("GET",["model","default"])=>scoped(&d,a.models.read().unwrap().list("model")[0].clone()),
-            ("GET",[k @ ("agent"|"provider"),key])=>{
-                let values=a.models.read().unwrap().list(k);
-                let val=values.as_array().unwrap().iter().find(|v|v["id"]==*key).context("Missing catalog entry")?;
-                scoped(&d,val.clone())
+        let data = match (m, rest) {
+            (_, ["session", sid, "agent-runs", tail @ ..]) => {
+                team::route(&a, &rt, m, sid, tail, &q, &value)?
             }
-            ("POST"|"DELETE",["experimental","fs","watch"])=>files::watch(&a,m,&d,&value)?,
-            (_,["fs"|"vcs",..])=>return files::handle(&a,m,rest,&q,&d),
-            (_,["shell",..]|["session",_,"shell"])=>shell::handle(&a,&rt,m,rest,&d,&q,&value)?,
-            (_,["pty",tail @ ..])=>terminal::handle(&a,m,tail,&d,&value)?,
-            ("POST",["session",sid,"prompt"])=>inference::enqueue(&a,&rt,sid,&value)?,
-            ("POST",["session",sid,"interrupt"])=>{if let Some(j)=a.jobs.lock().unwrap().get(*sid){j.cancel()} V::Null}
-            ("GET",["session","active"])=>inference::active(&a),
-            _=>storage::handle(&a,m,rest,&q,&d,&value)?,
+            ("POST", ["experimental", "browser", "tunnel", op]) => browser::handle(&a, op, &value)?,
+            (_, ["experimental", "machine", tail @ ..]) => {
+                return machine::handle(&a, &rt, m, tail, &q, &value);
+            }
+            (_, ["debug", tail @ ..]) => diagnostics::handle(&a, m, tail, &d)?,
+            ("GET", ["experimental", "session", sid, "log"]) => {
+                return diagnostics::log(a, sid.to_string(), &q);
+            }
+            (_, ["mcp", "resource"] | ["experimental", "mcp", ..]) => {
+                mcp::handle(&a, &rt, m, rest, &d, &value)?
+            }
+            (
+                _,
+                [
+                    "integration",
+                    _,
+                    "connect",
+                    "command" | "external" | "oauth",
+                    ..,
+                ]
+                | ["experimental", "integration", "wellknown"],
+            ) => connect::handle(&a, &rt, m, rest, &d, &value)?,
+            (_, ["experimental", tail @ ..])
+                if matches!(tail.first(), Some(&("generate" | "voice"))) =>
+            {
+                return media::handle(&a, &rt, m, tail, &value);
+            }
+            (_, ["experimental", "automation", tail @ ..]) => {
+                automation::handle(&a, &rt, m, tail, &d, &q, &value)?
+            }
+            ("POST", ["pair"]) => {
+                json!({"code":a.tickets.issue("pair",120,V::Null)?,"expires_in":120})
+            }
+            (_, ["experimental", "push", tail @ ..]) => mobile::handle(&a, m, tail, &value)?,
+            ("GET", ["config"]) => json!([{"type":"directory","path":catalog::folder(&a)}]),
+            (_, ["credential" | "integration", ..]) => {
+                credentials::handle(&a, m, rest, &d, &value)?
+            }
+            (_, ["permission", "saved", tail @ ..]) => tools::saved(&a, m, tail, &q, &value)?,
+            (_, ["experimental", "session", sid, "terminal", tail @ ..]) => {
+                terminal::session_terminal(&a, m, sid, tail, &value, &q)?
+            }
+            (_, ["experimental", "persistent-pty", tail @ ..]) => {
+                terminal::persistent(&a, m, tail, &value)?
+            }
+            ("GET", ["experimental", "job"]) => shell::jobs(&a, &q, None)?,
+            ("POST", ["experimental", "job", jid, "cancel"]) => shell::jobs(&a, &q, Some(jid))?,
+            ("GET", ["experimental", "skill", k, "file", tail @ ..]) => {
+                return catalog::skill_file(&a, &d, k, tail);
+            }
+            ("GET", ["experimental", "plugin", k, "gui", "bundle"]) => {
+                return catalog::bundle(&a, k);
+            }
+            (
+                _,
+                [
+                    "command" | "skill" | "reference" | "plugin" | "rpc" | "websearch",
+                    ..,
+                ]
+                | ["location", "reload"]
+                | [
+                    "experimental",
+                    "flag" | "config" | "usage" | "migration",
+                    ..,
+                ],
+            ) => catalog::handle(&a, m, rest, &q, &d, &value)?,
+            ("POST" | "DELETE", ["worktree", p @ ..]) => catalog::worktree(&a, m, p, &value)?,
+            ("GET", ["form"]) => sessions::form(&a, m, None, &[], &d, &q, &value)?,
+            (_, ["session", sid, "form", tail @ ..]) => {
+                sessions::form(&a, m, Some(sid), tail, &d, &q, &value)?
+            }
+            ("GET", ["experimental", "session", "stats"]) => sessions::stats(&a, &q)?,
+            (_, ["experimental", "session", sid, tail @ ..])
+                if !tail.is_empty() && !matches!(tail.first(), Some(&"export")) =>
+            {
+                sessions::handle(&a, &rt, m, sid, tail, &q, &value)?
+            }
+            (_, ["session", sid, tail @ ..])
+                if matches!(
+                    tail.first(),
+                    Some(
+                        &("inbox"
+                            | "revert"
+                            | "compact"
+                            | "background"
+                            | "environment"
+                            | "command"
+                            | "diff")
+                    )
+                ) =>
+            {
+                sessions::handle(&a, &rt, m, sid, tail, &q, &value)?
+            }
+            ("POST", ["experimental", "space", op]) => assets::space(&a, op, &value)?,
+            (_, ["experimental", tail @ ..])
+                if matches!(
+                    tail,
+                    ["media", _] | ["blob", _, "content"] | ["artifacts", _, "view", ..]
+                ) || media =>
+            {
+                return assets::raw_request(&a, m, tail, &q, &h, &body);
+            }
+            (_, ["experimental", tail @ ..])
+                if matches!(tail.first(), Some(&("blob" | "artifacts"))) =>
+            {
+                assets::handle(&a, m, tail, &q, &d, &value)?
+            }
+
+            ("GET", ["config", "shell"]) => platform::shells(),
+            ("GET", ["mcp"]) => scoped(&d, a.mcp.list(&d)),
+            ("POST", ["experimental", "client-mcp", "token"]) => a.mcp.ticket(&q, &d)?,
+            (_, ["permission", "request"] | ["session", _, "permission", ..]) => {
+                tools::handle(&a, m, rest, &d, &value)?
+            }
+            ("GET", ["worktree"]) => files::worktree(&a, &q)?,
+            ("GET", [k @ ("agent" | "model" | "provider")]) => {
+                scoped(&d, a.models.read().unwrap().list(k))
+            }
+            ("GET", ["model", "default"]) => {
+                scoped(&d, a.models.read().unwrap().list("model")[0].clone())
+            }
+            ("GET", [k @ ("agent" | "provider"), key]) => {
+                let values = a.models.read().unwrap().list(k);
+                let val = values
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|v| v["id"] == *key)
+                    .context("Missing catalog entry")?;
+                scoped(&d, val.clone())
+            }
+            ("POST" | "DELETE", ["experimental", "fs", "watch"]) => {
+                files::watch(&a, m, &d, &value)?
+            }
+            (_, ["fs" | "vcs", ..]) => return files::handle(&a, m, rest, &q, &d),
+            (_, ["shell", ..] | ["session", _, "shell"]) => {
+                shell::handle(&a, &rt, m, rest, &d, &q, &value)?
+            }
+            (_, ["pty", tail @ ..]) => terminal::handle(&a, m, tail, &d, &value)?,
+            ("POST", ["session", sid, "prompt"]) => inference::submit(
+                &a,
+                &rt,
+                sid,
+                &value,
+                tools::Access::parse(&value["pcAccess"])?,
+            )?,
+            ("POST", ["session", sid, "interrupt"]) => {
+                if let Some(j) = a.jobs.lock().unwrap().get(*sid) {
+                    j.cancel()
+                }
+                V::Null
+            }
+            ("GET", ["session", "active"]) => inference::active(&a),
+            _ => storage::handle(&a, m, rest, &q, &d, &value)?,
         };
-        if data.is_null(){Ok(StatusCode::NO_CONTENT.into_response())}else{Ok(Json(data).into_response())}
-    }).await;
+        if data.is_null() {
+            Ok(StatusCode::NO_CONTENT.into_response())
+        } else {
+            Ok(Json(data).into_response())
+        }
+    })
+    .await;
     match result {
         Ok(Ok(r)) => r,
         Ok(Err(e)) => {
@@ -381,10 +513,13 @@ async fn route(
 }
 
 fn profile_root() -> Result<PathBuf> {
+    #[cfg(target_os = "macos")]
+    let root = blood::profile().map_err(anyhow::Error::msg)?;
+    #[cfg(not(target_os = "macos"))]
     let root = env::var_os("BLOODCODE_PROFILE")
         .or_else(|| env::var_os("OPENCODE_NATIVE_PROFILE"))
         .map(PathBuf::from)
-        .or_else(|| env::var_os("LOCALAPPDATA").map(|p| PathBuf::from(p).join("BloodCode")))
+        .or_else(|| platform::support().ok().map(|p| p.join("BloodCode")))
         .context("No native profile")?;
     ensure!(root.is_absolute(), "Expected absolute profile path");
     Ok(root)
@@ -393,13 +528,11 @@ fn profile_root() -> Result<PathBuf> {
 #[tokio::main(worker_threads = 4)]
 async fn main() -> Result<()> {
     let args = env::args().skip(1).collect::<Vec<_>>();
-    #[cfg(windows)]
     if let [flag, op] = args.as_slice()
         && flag == "--bloodcode-profile"
     {
         return profile::run(op);
     }
-    #[cfg(windows)]
     if args.first().is_some_and(|arg| arg == "--bloodcode-update") {
         let result = tokio::task::spawn_blocking(move || update::run(&args[1..])).await?;
         if let Err(e) = &result {
@@ -423,8 +556,12 @@ async fn main() -> Result<()> {
         println!("bloodcode-server serve --service [--port 0]");
         return Ok(());
     }
-    #[cfg(windows)]
+    #[cfg(unix)]
+    if !root.exists() {
+        platform::private_dir(&root)?;
+    }
     profile::restore(&root)?;
+    platform::private_dir(&state)?;
     for dir in [
         "config/bloodcode",
         "state/opencode",
@@ -494,7 +631,6 @@ async fn main() -> Result<()> {
     automation::start(&app)?;
     mobile::listen(&app);
     mcp::start_local(&app)?;
-    #[cfg(windows)]
     let backup_thread = profile::watch(&app)?;
     let router = Router::new()
         .route(
@@ -544,7 +680,6 @@ async fn main() -> Result<()> {
         _=app.stop.cancelled()=>tokio::time::timeout(Duration::from_secs(2),&mut serving).await.unwrap_or(Ok(())),
     };
     terminal::close_all(&app);
-    #[cfg(windows)]
     if let Some(worker) = backup_thread {
         app.stop.cancel();
         worker.thread().unpark();

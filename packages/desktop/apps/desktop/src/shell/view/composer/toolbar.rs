@@ -183,6 +183,7 @@ pub(super) fn items(s: &App, p: &Pal, scope: &str, queues: bool) -> Vec<El> {
             editing_ready,
             has_queue,
             meta.has_effort,
+            opencode_pickers::view::access::selected(s),
             toolbar_slots_ver,
             (toolbar_slots_ver != 0).then(|| crate::plugin_host::composer_surfaces_version(s)),
         ),
@@ -293,7 +294,12 @@ fn items_inner(
     let hidden = |el: El| crate::add_menu::shell_hidden(s, el);
     let mut out = vec![crate::add_menu::trigger(s, p)];
     out.extend(agent.map(hidden));
-    if meta.presets {
+    if opencode_pickers::view::reasoning::NATIVE && meta.has_effort {
+        out.push(hidden(opencode_pickers::view::reasoning::control(s, p, model)));
+        let compact = rune::memo::layout_with(&super::super::header::scoped(scope, "composer"), |r| r[2] < 480.0)
+            .unwrap_or(!s.layout.narrow.sm());
+        out.push(hidden(opencode_pickers::view::access::control(s, p, compact)));
+    } else if meta.presets {
         out.push(hidden(opencode_pickers::presets::view::trigger(s, p, fold.chevrons).shrink().min_w(0.0)));
     } else {
         out.push(hidden(

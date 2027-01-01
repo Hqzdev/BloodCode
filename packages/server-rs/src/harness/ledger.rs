@@ -80,9 +80,9 @@ impl Ledger {
         }
         for cmd in &self.commands {
             rows.push(match cmd["exit"].as_i64() {
-                Some(0) => "PowerShell · код выхода 0".into(),
-                Some(code) => format!("PowerShell · ошибка, код выхода {code}"),
-                None => "PowerShell · код выхода неизвестен, проверьте журнал команды".into(),
+                Some(0) => "Терминал · код выхода 0".into(),
+                Some(code) => format!("Терминал · ошибка, код выхода {code}"),
+                None => "Терминал · код выхода неизвестен, проверьте журнал команды".into(),
             });
         }
         if rows.is_empty() {

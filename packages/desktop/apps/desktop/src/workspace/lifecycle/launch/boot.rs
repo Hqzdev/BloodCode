@@ -425,7 +425,7 @@ pub fn head_start() {
         let default = Server::new(&opencode_kit::client::default_server());
         // Stay on the early-read path if the private service is still writing its atomic
         // registration. This worker overlaps window creation, font loading and GPU setup.
-        if cfg!(windows) && option_env!("OPENCODE_RUST_SERVER").is_some()
+        if cfg!(any(windows, target_os = "macos")) && option_env!("OPENCODE_RUST_SERVER").is_some()
             && let Some(path) = crate::servers::sidecar::registration_file_cached()
         {
             let until = Instant::now() + Duration::from_millis(125);

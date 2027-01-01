@@ -1,5 +1,5 @@
 //! Per-profile recovery for portable BloodCode. The live databases stay in place so
-//! existing project paths, Windows credentials and older installations remain usable.
+//! existing project paths, OS credentials and older installations remain usable.
 use super::*;
 use rusqlite::{
     OpenFlags,
@@ -11,7 +11,6 @@ use std::{
     collections::BTreeMap,
     fs::{File, OpenOptions},
     io,
-    os::windows::fs::MetadataExt,
     path::Component,
     time::Instant,
 };
@@ -60,7 +59,15 @@ fn hash(path: &Path) -> Result<String> {
 }
 
 fn regular(meta: &fs::Metadata) -> bool {
-    meta.file_attributes() & 0x400 == 0 // No junctions or other reparse points.
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        meta.file_attributes() & 0x400 == 0
+    }
+    #[cfg(unix)]
+    {
+        !meta.is_symlink() && (meta.is_file() || meta.is_dir())
+    }
 }
 
 fn check_relative(root: &Path, rel: &Path) -> Result<()> {
@@ -228,14 +235,17 @@ fn store(file: &Path, data: &[u8]) -> Result<()> {
 
 impl Archive {
     fn for_profile(root: &Path) -> Result<Option<Self>> {
-        let local = env::var_os("LOCALAPPDATA")
-            .map(PathBuf::from)
-            .context("No LOCALAPPDATA")?;
+        let local = platform::support()?;
         let id = PROFILES.iter().find(|name| {
-            local
+            #[cfg(windows)]
+            return local
                 .join(name)
                 .as_os_str()
-                .eq_ignore_ascii_case(root.as_os_str())
+                .eq_ignore_ascii_case(root.as_os_str());
+            #[cfg(unix)]
+            {
+                local.join(name) == root
+            }
         });
         let override_dir = env::var_os("BLOODCODE_BACKUP_DIR").map(PathBuf::from);
         // Arbitrary --fixture, development and test profiles must never enter a user's archive.
@@ -243,7 +253,10 @@ impl Archive {
             return Ok(None);
         }
         let name = id.map(|s| s.to_string()).unwrap_or_else(|| {
-            let key = Sha256::digest(root.to_string_lossy().to_lowercase().as_bytes());
+            let path = root.to_string_lossy();
+            #[cfg(windows)]
+            let path = path.to_lowercase();
+            let key = Sha256::digest(path.as_bytes());
             format!("custom-{key:x}")
         });
         let dir = override_dir
@@ -260,7 +273,7 @@ impl Archive {
         }))
     }
     fn lock(&self) -> Result<File> {
-        fs::create_dir_all(&self.dir)?;
+        platform::private_dir(&self.dir)?;
         let home = self.dir.canonicalize()?;
         if self.root.try_exists()? {
             let source = self.root.canonicalize()?;
@@ -528,7 +541,13 @@ impl Archive {
             let m = p.metadata()?;
             h.update(rel.as_os_str().as_encoded_bytes());
             h.update(m.len().to_le_bytes());
-            h.update(m.last_write_time().to_le_bytes());
+            h.update(
+                m.modified()?
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_nanos()
+                    .to_le_bytes(),
+            );
         }
         Ok(h.finalize().into())
     }

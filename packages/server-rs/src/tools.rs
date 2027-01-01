@@ -1,4 +1,24 @@
-//! Tool calls always require a fresh, explicit decision by a connected local client.
+//! Tool approvals. Only the authenticated prompt endpoint accepts live PC access.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Access {
+    Legacy,
+    Ask,
+    Auto,
+    Full,
+}
+impl Access {
+    pub fn parse(v: &V) -> Result<Self> {
+        if v.is_null() {
+            return Ok(Self::Legacy);
+        }
+        Ok(match v.as_str() {
+            Some("ask") => Self::Ask,
+            Some("auto") => Self::Auto,
+            Some("full") => Self::Full,
+            _ => bail!("Invalid PC access mode"),
+        })
+    }
+}
 use super::*;
 use opencode_ai::{ToolCallPart, ToolDefinition};
 use tokio::sync::oneshot;
@@ -138,7 +158,7 @@ pub fn definitions(plan: bool) -> Vec<ToolDefinition> {
         ),
         (
             "shell",
-            "Execute one PowerShell command in the workspace after approval.",
+            "Execute one shell command in the workspace after approval.",
             vec!["command"],
         ),
     ] {
@@ -267,15 +287,10 @@ fn local(
     Ok((format!("Saved {rel} ({} bytes)", text.len()), None))
 }
 async fn shell(d: &str, command: &str) -> Result<String> {
-    let mut cmd = tokio::process::Command::new("powershell.exe");
-    #[cfg(windows)]
-    cmd.creation_flags(0x08000000);
+    let mut cmd = platform::command(&platform::shell(), command, false);
     let output = tokio::time::timeout(
         Duration::from_secs(30),
-        cmd.current_dir(d)
-            .args(["-NoProfile", "-NonInteractive", "-Command", command])
-            .kill_on_drop(true)
-            .output(),
+        cmd.current_dir(d).kill_on_drop(true).output(),
     )
     .await??;
     Ok(format!(
@@ -290,30 +305,52 @@ async fn shell(d: &str, command: &str) -> Result<String> {
 }
 pub async fn run(
     a: &Shared,
-    sid: &str,
-    mid: &str,
-    d: &str,
+    turn: &inference::Turn,
     call: &ToolCallPart,
     plan: bool,
     mut ledger: Option<&mut harness::ledger::Ledger>,
 ) -> Result<String> {
+    let (sid, mid, d) = (turn.sid.as_str(), turn.mid.as_str(), turn.d.as_str());
     let name = match call.name.as_str() {
         "get_errors" | "run_tests" => "shell",
         other => other,
     };
     let input = &call.input;
+    let extension = harness::extensions::handles(name);
     ensure!(
-        !plan || matches!(name, "list" | "read") || harness::workspace::is_search(name),
+        !extension || ledger.is_some(),
+        "Integration tools require the local harness"
+    );
+    ensure!(
+        !plan
+            || matches!(name, "list" | "read")
+            || harness::workspace::is_search(name)
+            || harness::extensions::read_only(name),
         "Read-only agent"
     );
     let key = id("per");
-    let resource = input["command"]
-        .as_str()
-        .or(input["path"].as_str())
-        .unwrap_or(name);
+    let resource = input[if name == "shell" {
+        "command"
+    } else if extension && input["url"].is_string() {
+        "url"
+    } else if extension && input["query"].is_string() {
+        "query"
+    } else if extension {
+        "name"
+    } else {
+        "path"
+    }]
+    .as_str()
+    .unwrap_or(name);
     let request = json!({"id":key,"sessionID":sid,"action":name,"resources":[resource],"metadata":{"input":input,"directory":d},
         "source":{"type":"tool","messageID":mid,"id":call.id},"message":format!("{} in {}: {}",name,d,input)});
-    if !permitted(a, sid, name, resource)? || (ledger.is_some() && name == "shell") {
+    let diagnostic = name == "shell" && harness::readonly(&turn.agent, &turn.task);
+    if !permitted(a, sid, name, resource, turn.access)?
+        || diagnostic
+        // A newly registered stdio command also runs at future profile launches.
+        || (name=="mcp_connect" && input.get("command").is_some())
+        || (turn.access == Access::Legacy && ledger.is_some() && name == "shell")
+    {
         if ledger.is_some() {
             a.notify(
                 "session.step.phase",
@@ -400,10 +437,11 @@ pub async fn run(
             }
             Ok(result)
         }
+        _ if extension => harness::extensions::execute(a, turn, name, input, plan).await,
         _ => a.mcp.call(d, name, input).await,
     }
 }
-fn permitted(a: &App, sid: &str, action: &str, resource: &str) -> Result<bool> {
+fn permitted(a: &App, sid: &str, action: &str, resource: &str, access: Access) -> Result<bool> {
     let db = a.db.lock().unwrap();
     let s = storage::session(&db, sid)?;
     if let Some(rules) = s["permissions"].as_array() {
@@ -426,6 +464,39 @@ fn permitted(a: &App, sid: &str, action: &str, resource: &str) -> Result<bool> {
                 break;
             }
         }
+    }
+    // A session rule always takes priority over the desktop preference. Auto
+    // accepts only reads through the project path and reparse point checks.
+    #[cfg(any(target_os = "macos", feature = "blood-core"))]
+    if access != Access::Legacy {
+        let mode = match access {
+            Access::Ask => 1,
+            Access::Auto => 2,
+            Access::Full => 3,
+            _ => 0,
+        };
+        let safe = mode == 2
+            && (harness::workspace::is_search(action)
+                || (matches!(action, "list" | "read")
+                    && s["location"]["directory"]
+                        .as_str()
+                        .is_some_and(|dir| patch::target(dir, resource).is_ok())));
+        return Ok(blood::allow(mode, safe));
+    }
+    #[cfg(not(any(target_os = "macos", feature = "blood-core")))]
+    match access {
+        Access::Ask => return Ok(false),
+        Access::Auto => {
+            if harness::workspace::is_search(action) {
+                return Ok(true);
+            }
+            return Ok(matches!(action, "list" | "read")
+                && s["location"]["directory"]
+                    .as_str()
+                    .is_some_and(|dir| patch::target(dir, resource).is_ok()));
+        }
+        Access::Full => return Ok(true),
+        Access::Legacy => {}
     }
     Ok(
         matches!(action, "list" | "read" | "shell" | "edit" | "write")
@@ -477,7 +548,13 @@ pub async fn ask(a: &App, sid: &str, v: V) -> Result<V> {
     ensure!(!resources.is_empty(), "Empty resources");
     let mut approved = true;
     for r in resources {
-        match permitted(a, sid, &action, r.as_str().context("Invalid resource")?) {
+        match permitted(
+            a,
+            sid,
+            &action,
+            r.as_str().context("Invalid resource")?,
+            Access::Legacy,
+        ) {
             Ok(true) => {}
             Ok(false) => approved = false,
             Err(_) => return Ok(store::data(json!({"id":key,"effect":"deny"}))),

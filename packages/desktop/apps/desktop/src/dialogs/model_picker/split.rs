@@ -632,7 +632,7 @@ mod lazy {
     }
 
     fn closed_picker_key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
-        let toolbar_focus = [Kind::Agent, Kind::Model, Kind::Effort, Kind::Speed].into_iter().find(|k| tx.focused() == Some(k.key()));
+        let toolbar_focus = [Kind::Agent, Kind::Model, Kind::Effort, Kind::Speed, Kind::Access].into_iter().find(|k| tx.focused() == Some(k.key()));
         if matches!(ev.key, Key::Down | Key::Up) && ev.mods == Default::default() && let Some(kind) = toolbar_focus {
             let entry = if ev.key == Key::Up { menu::EntryFocus::Last } else { menu::EntryFocus::First };
             open_picker_with(s, kind, menu::Gesture::Keyboard(entry), tx);

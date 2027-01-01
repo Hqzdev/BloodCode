@@ -34,7 +34,7 @@ for(let i=0;i<=5;i++)for(const name of i%2?['new','old']:['old','new']){
    meta=reg
    assert.equal(exit,0)
    const agents=await call('agent')
-   assert.equal(agents.data.some(a=>a.id==='build-fast'),name==='new')
+   if(name==='new')assert.deepEqual(agents.data.map(a=>a.id),['agents','build','plan'])
    const m=JSON.parse(fs.readFileSync(path.join(ctx.root,f),'utf8').trim().split('\n').at(-1)).marks_ns
    const times=['frame.first.presented','server.answered','content.live'].map(k=>{assert(m[k]);return (m[k]/1e6).toFixed(2)})
    const row=[name,i,stage,...times].join(',')

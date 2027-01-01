@@ -35,6 +35,7 @@ fn serialize_prompt_with_blobs(
 ) -> serde_json::Result<String> {
     // Destructure exhaustively so adding a field to `Prompt` requires updating this serializer.
     let Prompt {
+        pc_access: _, // Never persist approval grants in the outbox.
         id,
         text,
         files,

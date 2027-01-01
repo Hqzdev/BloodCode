@@ -20,7 +20,7 @@ use super::tiles::{self, SubagentStage, SubagentTimer, TileKind, TileOpts, TileS
 use crate::TimelineHost;
 use crate::focus::FocusExt;
 use crate::palette::Pal;
-use crate::style::{ROW_GAP, UI, UI_MED, arrow};
+use crate::style::{ROW_GAP, UI, UI_SMALL, arrow};
 
 const GLYPH_IN: f32 = 0.10;
 const GLYPH_OUT: f32 = 0.07;
@@ -316,6 +316,10 @@ pub fn mark(p: &Pal, m: Mark, word: &str) -> El {
 }
 
 fn mark_with(p: &Pal, m: Mark, word: &str, animate: bool) -> El {
+    mark_frame(word).child(status_glyph(m, state_ink(p, m), animate))
+}
+
+fn status_glyph(m: Mark, ink: Color, animate: bool) -> El {
     let glyph: &'static Icon = match m {
         Mark::Started => &RING,
         Mark::Updated => &AGAIN,
@@ -323,14 +327,12 @@ fn mark_with(p: &Pal, m: Mark, word: &str, animate: bool) -> El {
         Mark::Failed => &CROSS,
         Mark::Stopped => &SQUARE,
     };
-    let ink = state_ink(p, m);
     let glyph_el = icon(glyph, GLYPH).key(glyph.name).absolute(0.0, 0.0).color(ink);
-    let glyph_el = if animate {
+    if animate {
         glyph_el.transition_motion(Spring::new(GLYPH_IN, 0.0), Spring::new(GLYPH_OUT, 0.0))
     } else {
         glyph_el.transition(Transition::none())
-    };
-    mark_frame(word).child(glyph_el)
+    }
 }
 
 /// A notice's bare mark: the very glyph its `22 pt` tile leads with, in `p.danger` when it failed
@@ -515,11 +517,7 @@ fn build_view_tiles<'a>(
     TilesBuilt::Group(trigger, items)
 }
 
-/// A subagent's event, a row of its own (`TimelineEventItem`, anomalyco/opencode #65164):
-/// a 3x10 rounded coloured bar and its status word in the state's colour, its agent's name in
-/// muted ("Explore", none for `general`: [`events::agent_name`]), and its task when it names
-/// one. 28 tall around its 16 pt line like the timeline's other rows; no hover fill or title
-/// underline, keeping focus ring and click-to-open.
+/// A subagent event keeps its status, task and role on one 28 pt line.
 pub fn subagent<S: TimelineHost>(s: &S, p: &Pal, session: &str, e: &Event) -> El {
     subagent_with(s, p, session, e, None, 0)
 }
@@ -759,7 +757,6 @@ fn subagent_classic_inner(
     let m = Mark::of(e);
     let name = events::agent_name(e.agent.as_deref()).unwrap_or_default();
     let status = events::subagent_status(e);
-    let ink = state_ink(p, m);
     let title = e.title.clone().unwrap_or_default();
     let err = e.error.clone().or_else(|| {
         let run = run?;
@@ -769,22 +766,29 @@ fn subagent_classic_inner(
             .and_then(|err| events::clean_error(Some(&err)))
     });
     let said = subagent_said(status, &name, &title, err.as_deref());
-    let word = text(status).key(m.word_key()).font(UI_MED).color(ink);
+    let ink = if m == Mark::Failed { p.danger } else { p.muted };
+    let accent = if matches!(m, Mark::Started | Mark::Updated) { p.accent } else { ink };
+    let word = text(status).key(m.word_key()).font(UI_SMALL).color(ink);
     let word = if animate { word.transition_motion(Spring::new(WORD_IN, 0.0), Spring::new(GLYPH_OUT, 0.0)) } else { word.transition(Transition::none()) };
-    let badge = row().key("status").gap(6.0).center_y().child(el().key("bar").size(3.0, 10.0).radius(1.5).fill(ink)).child(word);
+    let badge = row().key("status").h(20.0).pl(5.0).pr(8.0).gap(3.0).center_y().radius(10.0)
+        .child(el().key("symbol").size(GLYPH, GLYPH).a11y_hidden().child(status_glyph(m, accent, animate)))
+        .child(word);
+    let badge = if p.forced { badge } else { badge.fill(p.text.alpha(if p.dark { 0.075 } else { 0.055 })) };
     let shown_title = crate::tools::plain::one_line(&title);
     let mut line = row().key("subagent").h(28.0).gap(8.0).center_y().shrink().min_w(0.0).transition(Transition::none()).label(said);
     if animate { line = line.animate_layout().animated_changes().motion(SLIDE); }
     if let Some(err) = err {
         line = line.help(err);
     }
+    let has_title = !shown_title.is_empty();
     let line = line
         .child(badge)
-        .children((!name.is_empty()).then(|| text(name.clone()).key("subagent-agent").font(UI).color(p.muted)))
-        .children((!shown_title.is_empty()).then(|| subagent_title_el(shown_title, p.text)))
+        .children(has_title.then(|| subagent_title_el(shown_title, p.text)))
+        .children((has_title && !name.is_empty()).then(|| text("·").key("separator").font(UI).color(p.faint).a11y_hidden()))
+        .children((!name.is_empty()).then(|| text(name).key("subagent-agent").font(UI_SMALL).color(p.muted).truncate_fade().shrink().min_w(0.0)))
         .children(crate::tools::codemode::repeat_badge(p, e.count));
     match child {
-        Some(child) => (line.role("link").radius(opencode_ui::bloodcode::ROW).focus_default(p), Some((child, title))),
+        Some(child) => (hoverable(p, line.role("link")).press(p.pressed), Some((child, title))),
         None => (line.role("group"), None),
     }
 }

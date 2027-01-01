@@ -155,6 +155,9 @@ pub(super) fn bundled_probe_version() -> Option<String> {
     if build_channel() == "beta" {
         return None;
     }
+    if cfg!(any(windows, target_os="macos")) && option_env!("OPENCODE_RUST_SERVER").is_some() {
+        return read_bundled_version_file(&std::env::current_exe().ok()?);
+    }
     let bundled = find_bundled_cli(false)?;
     read_bundled_version_file(&bundled)
 }
@@ -328,11 +331,11 @@ pub(super) fn clean_stages(staged_binary: &Path, running_version: Option<&str>, 
 }
 
 fn resolve_uncached(env: &BTreeMap<String, String>, isolated: bool) -> Result<ResolvedCli, String> {
-    if cfg!(windows) && option_env!("OPENCODE_RUST_SERVER").is_some() {
+    if cfg!(any(windows, target_os = "macos")) && option_env!("OPENCODE_RUST_SERVER").is_some() {
         // Native portable builds never adopt a system CLI or stage a second copy of the server.
-        let binary = std::env::current_exe().map_err(|e| e.to_string())?.with_file_name("bloodcode-server.exe");
+        let binary = std::env::current_exe().map_err(|e| e.to_string())?.with_file_name(if cfg!(windows) { "bloodcode-server.exe" } else { "bloodcode-server" });
         if !binary.is_file() {
-            return Err("Missing bloodcode-server.exe beside BloodCode.exe".into());
+            return Err("Missing BloodCode service beside the desktop executable".into());
         }
         return Ok(ResolvedCli {
             version: Some(bundled_version(&binary)?),
@@ -428,6 +431,9 @@ fn find_bundled_cli(isolated: bool) -> Option<PathBuf> {
 fn read_bundled_version_file(bundled: &Path) -> Option<String> {
     let folder = bundled.parent()?;
     let text = std::fs::read_to_string(folder.join("bloodcode-server.version"))
+        .or_else(|e| if cfg!(target_os = "macos") && option_env!("OPENCODE_RUST_SERVER").is_some() {
+            std::fs::read_to_string(folder.join("../Resources/bloodcode-server.version"))
+        } else { Err(e) })
         .or_else(|_| std::fs::read_to_string(folder.join("opencode-cli.version"))).ok()?;
     let trimmed = text.trim();
     (!trimmed.is_empty()).then(|| trimmed.to_owned())

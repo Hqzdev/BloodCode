@@ -1,0 +1,111 @@
+namespace bloodcode
+
+// No OS privileges in this library. Hosts supply facts and perform validated I/O.
+// A zero result is always invalid or safe to deny, including on a runtime trap.
+@export("bc_delegate")
+pub fn delegate(enabled: u8, local: u8, simple: u8) -> u8 {
+    if enabled == 1 && local == 1 && simple == 0 { 1 } else { 0 }
+}
+
+@export("bc_workflow")
+pub fn workflow(review: u8, research: u8, read_only: u8) -> u8 {
+    if review == 1 { return 1 }
+    if research == 1 || read_only == 1 { return 2 }
+    3
+}
+
+// Called after explicit session rules. The host validates canonical workspace paths.
+@export("bc_allow")
+pub fn allow(access: u8, safe_read: u8) -> u8 {
+    if access == 3 || (access == 2 && safe_read == 1) { 1 } else { 0 }
+}
+
+@export("bc_budget")
+pub fn budget(level: u8) -> u64 {
+    match level {
+        0 => 1024
+        1 => 2048
+        2 => 3072
+        3 => 3584
+        4 => 4096
+        _ => 0
+    }
+}
+
+@export("bc_think")
+pub fn think(level: u8, automatic: u8) -> u8 {
+    if level == 1 { return automatic }
+    if level >= 2 && level <= 4 { 1 } else { 0 }
+}
+
+// Startup bits: restore first, then warm the local sidecar while Rune starts.
+@export("bc_boot")
+pub fn boot(local: u8, database: u8, layout: u8, pending: u8, registered: u8) -> u8 {
+    if local != 1 { return 4 }
+    let flags: u8 = 4
+    if database == 0 || layout == 0 || pending == 1 { flags += 1 }
+    if registered == 0 { flags += 2 }
+    flags
+}
+
+priv fn shell_path(candidate: str, usable: bool) -> str {
+    if usable && candidate.starts_with("/") && !candidate.contains("\n") {
+        return candidate.clone()
+    }
+    "/bin/zsh"
+}
+
+priv fn platform(args: Vec<str>) -> str {
+    if args.len() != 3 { return "" }
+    match args[0] {
+        "shell" => shell_path(args[1], args[2] == "1")
+        "profile" => {
+            if args[1] != "" { return args[1].clone() }
+            if !args[2].starts_with("/") { return "" }
+            std.path.join(args[2], "Library/Application Support/BloodCode")
+        }
+        _ => ""
+    }
+}
+
+@export("bc_request")
+pub fn request(input: [u8], mut output: [u8]) -> u64 {
+    let json = std.text.from_utf8_slice(input) ?? ""
+    let args = std.json.decode<Vec<str>>(json) ?? []
+    if args.is_empty() { return 0 }
+    let result = if args[0] == "cli" {
+        std.json.encode(parse(args.slice(1, args.len())))
+    } else if args[0] == "chat" && args.len() == 2 {
+        std.json.encode(interactive(args[1]))
+    } else { platform(args) }
+    if result.len() > output.len() { return 0 }
+    std.slice.copy_from(mut output, std.bytes.of_str(result))
+}
+
+test "profile and login shell" {
+    assert platform(["profile", "", "/Users/Case"]) == "/Users/Case/Library/Application Support/BloodCode"
+    assert platform(["profile", "/tmp/abc", ""]) == "/tmp/abc"
+    assert shell_path("sh -c", true) == "/bin/zsh"
+    assert shell_path("/usr/local/bin/fish", true) == "/usr/local/bin/fish"
+    assert boot(1, 0, 1, 0, 0) == 7
+    assert boot(1, 1, 1, 0, 1) == 4
+    assert boot(0, 0, 0, 1, 0) == 4
+}
+
+test "routing and permissions" {
+    assert delegate(1, 1, 0) == 1
+    assert delegate(1, 0, 0) == 0
+    assert delegate(1, 1, 1) == 0
+    assert workflow(0, 0, 1) == 2
+    assert workflow(0, 0, 0) == 3
+    assert workflow(1, 0, 1) == 1
+    assert allow(1, 1) == 0
+    assert allow(2, 0) == 0
+    assert allow(2, 1) == 1
+    assert allow(3, 0) == 1
+    assert allow(4, 1) == 0
+    assert budget(4) == 4096
+    assert think(0, 1) == 0
+    assert think(1, 1) == 1
+    assert think(2, 0) == 1
+}

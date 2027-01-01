@@ -292,7 +292,7 @@ pub(crate) fn linux_apply_config() -> rune_update::linux::LinuxUpdateConfig {
 
 /// Constructs the active OS platform updater backend on the background worker thread.
 pub(crate) fn make_platform() -> Option<Arc<dyn Platform>> {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     if crate::PORTABLE {
         return crate::bloodcode::platform();
     }

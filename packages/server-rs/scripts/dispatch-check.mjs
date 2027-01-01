@@ -37,12 +37,12 @@ const server=http.createServer(async(req,res)=>{
 await new Promise(r=>server.listen(0,'127.0.0.1',r))
 fs.writeFileSync(path.join(ctx.root,'config/opencode/opencode.json'),JSON.stringify({provider:{local:{npm:'@ai-sdk/openai-compatible',options:{baseURL:'http://127.0.0.1:'+server.address().port+'/v1'},models:{[modelID]:generic?{harness:true}:{}}}}}))
 let s
-async function run(mode,text,kind='normal'){
+async function run(mode,text,kind='normal',variant,pcAccess){
  current=kind;wire=[]
  for(const f of files)fs.writeFileSync(path.join(dir,f),'old\n')
- const sid=(await s.call('/api/session','POST',{agent:mode,model:{id:modelID,providerID:'local'},location:{directory:dir}})).data.id
+ const sid=(await s.call('/api/session','POST',{agent:mode,model:{id:modelID,providerID:'local',variant},location:{directory:dir}})).data.id
  const url='/api/session/'+sid
- await s.call(url+'/prompt','POST',{text})
+ await s.call(url+'/prompt','POST',{text,pcAccess})
  const decisions=[]
  for(let loop=0;loop<650;loop++){
   for(const p of (await s.call(url+'/permission')).data){
@@ -67,10 +67,17 @@ async function run(mode,text,kind='normal'){
 try{
  s=await service(exe,ctx)
  const ids=(await s.call('/api/agent')).data.map(a=>a.id)
- for(const id of ['agents','agents-research','agents-review'])assert(ids.includes(id))
+ assert.deepEqual(ids,['agents','build','plan'])
  const split='Исправь оба файла one.ts и two.ts.'
  const one='Обнови one.ts. Не меняйте тесты.'
- const a=await run('agents',split)
+ const a=await run('agents',split,'normal','ultra')
+ assert(wire.length>1)
+ for(const {body} of wire){
+   const cap=body.max_completion_tokens ?? body.max_tokens
+   assert(cap>2048 && cap<=4096,String(cap))
+   if(generic)assert.equal(body.chat_template_kwargs,undefined)
+   else assert.equal(body.chat_template_kwargs.enable_thinking,true)
+ }
  assert.deepEqual(a.roles,['implement','implement','review'])
  assert.deepEqual(a.changed,['one.ts','two.ts'])
  assert.equal(a.state.review.revision,a.state.applied)
@@ -86,6 +93,16 @@ try{
  }
  assert.match(JSON.stringify(wire.at(-1).body.messages),/two.ts/)
  console.log('OK two scoped implementers, joint review, one final approval')
+ const auto=await run('agents',one,'normal','medium','auto')
+ assert.deepEqual(auto.decisions,['bloodcode.patch'])
+ assert.deepEqual(auto.changed,['one.ts'])
+ const full=await run('agents',one,'normal','medium','full')
+ assert.deepEqual(full.decisions,[])
+ assert.equal(full.state.review.revision,full.state.applied)
+ assert.deepEqual(full.changed,['one.ts'])
+ const escaped=await run('agents',one,'outside','medium','full')
+ assert.deepEqual(escaped.changed,[])
+ console.log('OK PC access for agents, patch confirmation and scope restrictions')
  const b=await run('agents',one)
  assert.deepEqual(b.roles,['implement','review'])
  assert.deepEqual(b.changed,['one.ts'])

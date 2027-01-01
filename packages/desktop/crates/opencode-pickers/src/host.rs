@@ -113,6 +113,7 @@ fn picker_current_ops(s: &dyn ops::HostOps, kind: Kind) -> String {
     let sel = s.picker_selection();
     match kind {
         Kind::Model => sel.model.key(),
+        Kind::Access => s.pickers().access.get(&s.picker_scope()).copied().unwrap_or("ask").into(),
         Kind::Agent => sel.agent,
         Kind::Effort => if sel.model.variant.is_empty() { "default".into() } else { sel.model.variant },
         Kind::Speed => s.pickers().speed_of(&sel.model.key()).unwrap_or("standard").to_owned(),
@@ -320,7 +321,7 @@ pub trait PickerHost: Sized + 'static {
         // Only the Model favorites composer turns an implicit effort into a concrete choice.
         // The classic picker (including provider-filtered opens) keeps its Default entry.
         if opencode_kit::model::is_default_effort(&pick.model.variant)
-            && self.picker_uses_presets()
+            && (self.picker_uses_presets() || crate::view::reasoning::NATIVE)
             && let Some(level) = self.pickers().catalog.models.find_key(&pick.model.key()).and_then(|m| m.starting_effort())
         {
             level.clone_into(&mut pick.model.variant);
@@ -408,12 +409,13 @@ pub trait PickerHost: Sized + 'static {
                     || models::model_items(pk, &selection.model.key(), in_drawer),
                 )
             }
+            Kind::Access => PickerItems::from_vec(crate::view::access::items()),
             Kind::Agent => PickerItems::from_vec(
                 pk.catalog.agents.iter().map(|a| crate::agent_item(a, &pk.catalog.agents)).collect(),
             ),
             Kind::Effort => {
                 let variants = pk.catalog.models.find_first_ref(&selection.model.provider, &selection.model.id);
-                if self.picker_uses_presets() {
+                if self.picker_uses_presets() || crate::view::reasoning::NATIVE {
                     let levels = variants.into_iter().flat_map(|m| m.effort_levels());
                     return PickerItems::from_vec(levels.map(|v| Item::new(v.to_owned(), effort_label(v))).collect());
                 }
@@ -452,6 +454,9 @@ pub trait PickerHost: Sized + 'static {
             // Any other model's is the one it would inherit (`select-dialog.tsx` `variant`).
             .unwrap_or_else(|| pk.inherited_effort(&s.agent, &m.key));
         // A session can say "default" for no choice, as the effort trigger reads it.
+        if crate::view::reasoning::NATIVE && opencode_kit::model::is_default_effort(&effort) {
+            return m.starting_effort().map(str::to_owned);
+        }
         Some(if effort == "default" { String::new() } else { effort })
     }
 
@@ -460,7 +465,8 @@ pub trait PickerHost: Sized + 'static {
     fn step_effort(&mut self, key: &str, step: i64) -> bool {
         let Some(now) = self.model_effort(key) else { return false };
         let Some(m) = self.pickers().catalog.models.find_first_key(key) else { return false };
-        let options: Vec<String> = std::iter::once(String::new()).chain(m.variants.iter().cloned()).collect();
+        let default_item = crate::view::reasoning::show_default(&m.variants).then(String::new);
+        let options: Vec<String> = default_item.into_iter().chain(m.variants.iter().cloned()).collect();
         let at = options.iter().position(|v| *v == now);
         let next = options[cycle(options.len(), at, step)].clone();
         self.pickers_mut().stage_effort(key, &next);
@@ -512,6 +518,7 @@ pub trait PickerHost: Sized + 'static {
     }
 
     fn open_picker_with(&mut self, kind: Kind, gesture: menu::Gesture, tx: &mut Tx) {
+        if crate::view::reasoning::NATIVE { self.pickers_mut().effort_preview = None; }
         self.picker_prepare_prefs();
         let opening_model = kind == Kind::Model && self.pickers().open() != Some(Kind::Model);
         let opening_agent = kind == Kind::Agent && self.pickers().open() != Some(Kind::Agent);
