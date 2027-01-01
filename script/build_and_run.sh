@@ -10,7 +10,8 @@ work="$root/target/bloodcode-mac"
 dist="$root/dist"
 mkdir -p "$work/core" "$dist"
 export MACOSX_DEPLOYMENT_TARGET=15.0
-export BLOOD_DB="$work/blood-store"
+export BLOOD_DB="${BLOOD_DB:-$HOME/Library/Caches/BloodCode/blood-store}"
+mkdir -p "$BLOOD_DB"
 export BLOODCODE_LIB_DIR="$work/core"
 export CARGO_TARGET_DIR="$work/target"
 export BLOOD_CPU=generic
