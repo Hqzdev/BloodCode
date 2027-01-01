@@ -1,7 +1,7 @@
 <p align="center"><img src="packages/desktop/apps/desktop/assets/bloodcode/app.png" width="84" alt="BloodCode icon"></p>
 <h1 align="center">BloodCode</h1>
-<p align="center">A native Windows coding assistant with a Rust server, a Rune desktop client and local LLM subagents.</p>
-<p align="center"><a href="https://github.com/Hqzdev/BloodCode/releases/download/v0.4.0-native/BloodCode-0.4.0-native-Windows-x64.zip"><strong>Download for Windows x64</strong></a> · <a href="https://github.com/Hqzdev/BloodCode/blob/macos-port/MACOS.md">macOS preview</a> · <a href="README.ru.md">Русский</a> · <a href="docs/bloodcode/benchmarks/windows-0.5/README.md">Benchmarks</a> · <a href="LICENSE">MIT</a></p>
+<p align="center">A native coding assistant for Windows and Apple Silicon Macs with a Rust server, a Rune desktop client and local LLM subagents.</p>
+<p align="center"><a href="https://github.com/Hqzdev/BloodCode/releases/download/v0.4.0-native/BloodCode-0.4.0-native-Windows-x64.zip"><strong>Download for Windows x64</strong></a> · <a href="https://github.com/Hqzdev/BloodCode/releases/download/v0.5.0-macos-arm64/BloodCode-0.5.0-native-macOS-arm64.zip"><strong>Download for macOS 15+ · Apple Silicon (preview)</strong></a> · <a href="https://github.com/Hqzdev/BloodCode/blob/macos-port/MACOS.md">Mac installation</a> · <a href="README.ru.md">Русский</a> · <a href="docs/bloodcode/benchmarks/windows-0.5/README.md">Benchmarks</a> · <a href="LICENSE">MIT</a></p>
 
 BloodCode is an independent rework of [OpenCode](https://github.com/anomalyco/opencode/tree/5e57df8701866727c9d7ff8ba19d0d2b962d1f28). Ask a question, inspect a project, or send a change through **AGENTS**. The server assigns the work, collects a shared diff and requests your approval before writing files.
 

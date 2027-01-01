@@ -1,7 +1,7 @@
 <p align="center"><img src="packages/desktop/apps/desktop/assets/bloodcode/app.png" width="84" alt="Значок BloodCode"></p>
 <h1 align="center">BloodCode</h1>
-<p align="center">Нативный помощник программиста для Windows. Сервер на Rust, интерфейс Rune и субагенты для локальных языковых моделей.</p>
-<p align="center"><a href="https://github.com/Hqzdev/BloodCode/releases/download/v0.4.0-native/BloodCode-0.4.0-native-Windows-x64.zip"><strong>Скачать для Windows x64</strong></a> · <a href="https://github.com/Hqzdev/BloodCode/blob/macos-port/MACOS.md">macOS · предварительная версия</a> · <a href="README.md">English</a> · <a href="docs/bloodcode/benchmarks/windows-0.5/README.md#методика">Замеры</a> · <a href="LICENSE">MIT</a></p>
+<p align="center">Нативный помощник программиста для Windows и Mac с Apple Silicon. Сервер на Rust, интерфейс Rune и субагенты для локальных языковых моделей.</p>
+<p align="center"><a href="https://github.com/Hqzdev/BloodCode/releases/download/v0.4.0-native/BloodCode-0.4.0-native-Windows-x64.zip"><strong>Скачать для Windows x64</strong></a> · <a href="https://github.com/Hqzdev/BloodCode/releases/download/v0.5.0-macos-arm64/BloodCode-0.5.0-native-macOS-arm64.zip"><strong>Скачать для macOS 15+ · Apple Silicon (предварительная версия)</strong></a> · <a href="https://github.com/Hqzdev/BloodCode/blob/macos-port/MACOS.md">Установка на Mac</a> · <a href="README.md">English</a> · <a href="docs/bloodcode/benchmarks/windows-0.5/README.md#методика">Замеры</a> · <a href="LICENSE">MIT</a></p>
 
 BloodCode — независимая переработка [OpenCode](https://github.com/anomalyco/opencode/tree/5e57df8701866727c9d7ff8ba19d0d2b962d1f28). Можно задать вопрос о проекте или поручить изменение команде **AGENTS**. Сервер распределит работу между субагентами, соберёт общий патч и запросит ваше подтверждение перед записью.
 
